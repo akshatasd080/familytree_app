@@ -11,10 +11,12 @@ import '../features/family/presentation/screens/family_events_screen.dart';
 import '../features/family/presentation/screens/family_join_screen.dart';
 import '../features/family/presentation/screens/family_map_screen.dart';
 import '../features/family/presentation/screens/family_media_screen.dart';
+import '../features/family/presentation/screens/family_members_screen.dart';
 import '../features/family/presentation/screens/family_messages_screen.dart';
 import '../features/family/presentation/screens/family_privacy_screen.dart';
 import '../features/family/presentation/screens/family_profile_screen.dart';
 import '../features/family/presentation/screens/family_register_screen.dart';
+import '../features/family/presentation/screens/family_relationship_screen.dart';
 import '../features/family/presentation/screens/family_tree_screen.dart';
 import '../features/family/presentation/screens/family_verify_otp_screen.dart';
 import '../features/home/presentation/screens/dashboard_screen.dart';
@@ -75,6 +77,14 @@ GoRouter createRouter(AuthProvider auth) {
           GoRoute(
             path: '/family/tree',
             builder: (_, __) => const FamilyTreeScreen(),
+          ),
+          GoRoute(
+            path: '/family/members',
+            builder: (_, __) => const FamilyMembersScreen(),
+          ),
+          GoRoute(
+            path: '/family/relationship',
+            builder: (_, __) => const FamilyRelationshipScreen(),
           ),
           GoRoute(
             path: '/family/media',

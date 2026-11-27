@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
@@ -41,6 +44,8 @@ class RootTreeViewState extends State<RootTreeView> {
   bool _openingProfile = false;
   String? _loadError;
   String? _focusName;
+  Completer<Map<String, dynamic>>? _exportCompleter;
+  String? _exportReqId;
 
   late List<RootTreeNode> _forest;
   late int _people;
@@ -168,6 +173,16 @@ class RootTreeViewState extends State<RootTreeView> {
         if (mounted) setState(() => _focusName = null);
         return;
       }
+      if (type == 'parivaar-export-result') {
+        final reqId = data['reqId']?.toString() ?? '';
+        if (_exportCompleter == null ||
+            _exportCompleter!.isCompleted ||
+            (reqId.isNotEmpty && reqId != _exportReqId)) {
+          return;
+        }
+        _exportCompleter!.complete(Map<String, dynamic>.from(data));
+        return;
+      }
       if (type == 'parivaar-select') {
         final id = data['memberId']?.toString() ?? '';
         if (id.isEmpty || _openingProfile) return;
@@ -189,6 +204,70 @@ class RootTreeViewState extends State<RootTreeView> {
       }
     } catch (_) {
       // Ignore malformed bridge payloads.
+    }
+  }
+
+  /// Capture the living root tree via HTML `parivaar-export` and share PNG.
+  Future<void> exportPng(String familyName) async {
+    if (_forest.isEmpty) {
+      throw Exception('Add family members before downloading the tree');
+    }
+    final c = _controller;
+    if (c == null || !_pageLoaded) {
+      throw Exception('Root tree is not ready');
+    }
+    if (_exportCompleter != null && !_exportCompleter!.isCompleted) {
+      throw Exception('Export already in progress');
+    }
+
+    final reqId = 'export-${DateTime.now().millisecondsSinceEpoch}';
+    _exportReqId = reqId;
+    final completer = Completer<Map<String, dynamic>>();
+    _exportCompleter = completer;
+
+    final safeTitle = familyName.trim().isEmpty ? 'Parivaar Vriksh' : familyName.trim();
+    final payload = jsonEncode({
+      'type': 'parivaar-export',
+      'reqId': reqId,
+      'title': safeTitle,
+    });
+
+    try {
+      await c.runJavaScript(
+        "window.postMessage($payload, '*');",
+      );
+      final result = await completer.future.timeout(
+        const Duration(seconds: 20),
+        onTimeout: () => <String, dynamic>{
+          'error': 'Export timed out',
+        },
+      );
+      final error = result['error']?.toString();
+      if (error != null && error.isNotEmpty) {
+        throw Exception(error);
+      }
+      final dataUrl = result['dataUrl']?.toString() ?? '';
+      if (!dataUrl.startsWith('data:image')) {
+        throw Exception('Could not download the root tree');
+      }
+      final comma = dataUrl.indexOf(',');
+      if (comma < 0) throw Exception('Could not download the root tree');
+      final bytes = base64Decode(dataUrl.substring(comma + 1));
+      final safe = familyName.replaceAll(RegExp(r'[^\w\- ]+'), '').trim();
+      final dir = await getTemporaryDirectory();
+      final file = File(
+        '${dir.path}/${safe.isEmpty ? 'family-tree' : safe}-root-tree.png',
+      );
+      await file.writeAsBytes(Uint8List.fromList(bytes));
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path)],
+          text: '$familyName root tree',
+        ),
+      );
+    } finally {
+      _exportCompleter = null;
+      _exportReqId = null;
     }
   }
 

@@ -229,6 +229,18 @@ class _AppDrawer extends StatelessWidget {
               _item(context, Icons.park_rounded, 'Tree', '/family/tree'),
               _item(
                 context,
+                Icons.groups_rounded,
+                'Members',
+                '/family/members',
+              ),
+              _item(
+                context,
+                Icons.favorite_rounded,
+                'Relationship',
+                '/family/relationship',
+              ),
+              _item(
+                context,
                 Icons.chat_bubble_rounded,
                 'Chat',
                 '/family/chat',

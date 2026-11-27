@@ -16,6 +16,7 @@ import '../widgets/add_relative_radial.dart';
 import '../widgets/add_relative_sheet.dart';
 import '../widgets/family_chat_panel.dart';
 import '../widgets/family_graph_view.dart';
+import '../widgets/name_tree_view.dart';
 import '../widgets/root_tree_view.dart';
 import '../widgets/tree_member_profile_sheet.dart';
 
@@ -30,6 +31,7 @@ class FamilyTreeScreen extends StatefulWidget {
 
 class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
   final _graphKey = GlobalKey<FamilyGraphViewState>();
+  final _rootKey = GlobalKey<RootTreeViewState>();
   final _search = TextEditingController();
 
   FamilyTreeData? _tree;
@@ -37,7 +39,7 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
   bool _downloading = false;
   String? _error;
   String _scope = 'full';
-  String _viewMode = 'diagram'; // diagram | generations | root
+  String _viewMode = 'diagram'; // diagram | generations | root | names
   String _generationFilter = 'all';
   int _ancestorDepth = 1;
   FamilyMember? _selected;
@@ -635,10 +637,10 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
   }
 
   Future<void> _download() async {
-    if (_viewMode != 'diagram') {
+    if (_viewMode != 'diagram' && _viewMode != 'root') {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Switch to Diagram to download the tree'),
+          content: Text('Switch to Diagram or Root tree to download'),
         ),
       );
       return;
@@ -647,7 +649,11 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
         context.read<FamilySessionProvider>().current?.name ?? 'family-tree';
     setState(() => _downloading = true);
     try {
-      await _graphKey.currentState?.exportPng(name);
+      if (_viewMode == 'root') {
+        await _rootKey.currentState?.exportPng(name);
+      } else {
+        await _graphKey.currentState?.exportPng(name);
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
@@ -865,6 +871,17 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
                                       },
                                     ),
                                   )
+                                : _viewMode == 'names'
+                                    ? NameTreeView(
+                                        members: _placedMembers,
+                                        relationships:
+                                            _tree?.relationships ?? const [],
+                                        selectedId: _selected?.id,
+                                        familyName:
+                                            session.current?.name ?? 'Family',
+                                        theme: _treeTheme,
+                                        onSelect: _openMemberProfile,
+                                      )
                                 : _viewMode == 'root'
                                     ? (_rootSuspended
                                         ? const ColoredBox(
@@ -889,16 +906,20 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
                                               ),
                                             ),
                                           )
-                                        : RootTreeView(
+                                        : KeyedSubtree(
                                             key: ValueKey('root-$_rootNonce'),
-                                            members: _placedMembers,
-                                            relationships:
-                                                _tree?.relationships ??
-                                                    const [],
-                                            selectedId: _selected?.id,
-                                            familyName: session.current?.name ??
-                                                'Family',
-                                            onSelect: _openMemberProfile,
+                                            child: RootTreeView(
+                                              key: _rootKey,
+                                              members: _placedMembers,
+                                              relationships:
+                                                  _tree?.relationships ??
+                                                      const [],
+                                              selectedId: _selected?.id,
+                                              familyName:
+                                                  session.current?.name ??
+                                                      'Family',
+                                              onSelect: _openMemberProfile,
+                                            ),
                                           ))
                                     : Stack(
                                         children: [
@@ -1603,6 +1624,13 @@ class _ViewModeToggle extends StatelessWidget {
               'Root',
               mode == 'root',
               () => onChanged('root'),
+            ),
+          ),
+          Expanded(
+            child: _pill(
+              'Names',
+              mode == 'names',
+              () => onChanged('names'),
             ),
           ),
         ],

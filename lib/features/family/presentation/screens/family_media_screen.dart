@@ -24,15 +24,51 @@ class FamilyMediaScreen extends StatefulWidget {
 }
 
 class _FamilyMediaScreenState extends State<FamilyMediaScreen> {
+  final _peopleQuery = TextEditingController();
   List<Map<String, dynamic>> _media = const [];
   List<FamilyMember> _members = const [];
   bool _loading = true;
   String? _error;
+  String? _selectedAuthorId;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _peopleQuery.dispose();
+    super.dispose();
+  }
+
+  List<FamilyMember> get _peopleMatches {
+    final q = _peopleQuery.text.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    return _members
+        .where((m) {
+          final hay =
+              '${m.name} ${m.relationship ?? ''} ${m.location ?? ''}'
+                  .toLowerCase();
+          return hay.contains(q);
+        })
+        .take(8)
+        .toList();
+  }
+
+  List<Map<String, dynamic>> get _visibleMedia {
+    final authorId = _selectedAuthorId;
+    final q = _peopleQuery.text.trim().toLowerCase();
+    if (authorId == null && q.isEmpty) return _media;
+    return _media.where((item) {
+      final aid = _authorUserId(item);
+      if (authorId != null && authorId.isNotEmpty) {
+        return aid == authorId;
+      }
+      final name = _author(item).toLowerCase();
+      return name.contains(q);
+    }).toList();
   }
 
   Future<void> _load() async {
@@ -944,6 +980,105 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen> {
     }
   }
 
+  Widget _buildPeopleSearch() {
+    final matches = _peopleMatches;
+    FamilyMember? selected;
+    if (_selectedAuthorId != null) {
+      for (final m in _members) {
+        if (m.userId == _selectedAuthorId || m.id == _selectedAuthorId) {
+          selected = m;
+          break;
+        }
+      }
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _peopleQuery,
+            onChanged: (_) => setState(() {
+              if (_selectedAuthorId != null) _selectedAuthorId = null;
+            }),
+            decoration: InputDecoration(
+              hintText: 'Search people in the feed…',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: (_peopleQuery.text.isNotEmpty ||
+                      _selectedAuthorId != null)
+                  ? IconButton(
+                      tooltip: 'Clear',
+                      onPressed: () => setState(() {
+                        _peopleQuery.clear();
+                        _selectedAuthorId = null;
+                      }),
+                      icon: const Icon(Icons.close_rounded),
+                    )
+                  : null,
+              filled: true,
+              fillColor: AppTheme.card,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: AppTheme.borderSoft),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: AppTheme.borderSoft),
+              ),
+              contentPadding: const EdgeInsets.symmetric(vertical: 0),
+            ),
+          ),
+          if (selected != null) ...[
+            const SizedBox(height: 8),
+            InputChip(
+              avatar: CircleAvatar(
+                backgroundImage: mediaUrl(selected.avatar) != null
+                    ? NetworkImage(mediaUrl(selected.avatar)!)
+                    : null,
+                child: mediaUrl(selected.avatar) == null
+                    ? Text(selected.name.isNotEmpty
+                        ? selected.name[0].toUpperCase()
+                        : '?')
+                    : null,
+              ),
+              label: Text('${selected.name}\'s posts'),
+              onDeleted: () => setState(() {
+                _selectedAuthorId = null;
+                _peopleQuery.clear();
+              }),
+            ),
+          ] else if (matches.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final m in matches)
+                  ActionChip(
+                    avatar: CircleAvatar(
+                      backgroundImage: mediaUrl(m.avatar) != null
+                          ? NetworkImage(mediaUrl(m.avatar)!)
+                          : null,
+                      child: mediaUrl(m.avatar) == null
+                          ? Text(
+                              m.name.isNotEmpty ? m.name[0].toUpperCase() : '?',
+                            )
+                          : null,
+                    ),
+                    label: Text(m.name),
+                    onPressed: () => setState(() {
+                      _selectedAuthorId = m.userId ?? m.id;
+                      _peopleQuery.text = m.name;
+                    }),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildStoriesStrip() {
     final living = _members.where((m) => m.isAlive).take(16).toList();
     if (living.isEmpty) return const SizedBox.shrink();
@@ -973,13 +1108,24 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen> {
     );
   }
 
+  Widget _buildFeedHeader() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildPeopleSearch(),
+        _buildStoriesStrip(),
+      ],
+    );
+  }
+
   Widget _buildFeed() {
+    final visible = _visibleMedia;
     if (_media.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 24, 16, 100),
         children: [
-          _buildStoriesStrip(),
+          _buildFeedHeader(),
           const SizedBox(height: 48),
           Icon(Icons.photo_library_outlined, size: 48, color: AppTheme.muted),
           const SizedBox(height: 12),
@@ -1005,13 +1151,30 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen> {
         ],
       );
     }
+    if (visible.isEmpty) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: 100, top: 4),
+        children: [
+          _buildFeedHeader(),
+          const SizedBox(height: 40),
+          Icon(Icons.person_search_rounded, size: 44, color: AppTheme.muted),
+          const SizedBox(height: 12),
+          Text(
+            'No posts from this person in the loaded feed',
+            textAlign: TextAlign.center,
+            style: AppTheme.body(color: AppTheme.muted),
+          ),
+        ],
+      );
+    }
     return ListView.builder(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.only(bottom: 100, top: 4),
-      itemCount: _media.length + 1,
+      itemCount: visible.length + 1,
       itemBuilder: (_, i) {
-        if (i == 0) return _buildStoriesStrip();
-        final item = _media[i - 1];
+        if (i == 0) return _buildFeedHeader();
+        final item = visible[i - 1];
         final url = _imageUrl(item);
         final created =
             item['createdAt'] ?? item['created_at'] ?? item['uploadedAt'];
