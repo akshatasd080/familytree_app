@@ -332,12 +332,12 @@ class _MemberPreviewSheet extends StatelessWidget {
                               ),
                               onPressed: () async {
                                 Navigator.pop(context);
-                                final changed = await showMemberEditSheet(
+                                final updated = await showMemberEditSheet(
                                   context: context,
                                   member: member,
                                   familyId: familyId,
                                 );
-                                if (changed) await onChanged();
+                                if (updated != null) await onChanged();
                               },
                               icon: const Icon(Icons.edit_outlined, size: 18),
                               label: const Text('Edit'),
@@ -665,12 +665,14 @@ class _InfoTile extends StatelessWidget {
   }
 }
 
-Future<bool> showMemberEditSheet({
+/// Opens the web-parity member edit sheet (includes Education + Job).
+/// Returns the updated [FamilyMember] on save, or null if cancelled.
+Future<FamilyMember?> showMemberEditSheet({
   required BuildContext context,
   required FamilyMember member,
   required String familyId,
 }) async {
-  final result = await showModalBottomSheet<bool>(
+  return showModalBottomSheet<FamilyMember>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -678,7 +680,6 @@ Future<bool> showMemberEditSheet({
     showDragHandle: true,
     builder: (ctx) => _MemberEditSheet(member: member, familyId: familyId),
   );
-  return result == true;
 }
 
 class _MemberEditSheet extends StatefulWidget {
@@ -692,6 +693,20 @@ class _MemberEditSheet extends StatefulWidget {
 
   @override
   State<_MemberEditSheet> createState() => _MemberEditSheetState();
+}
+
+class _EditPairFields {
+  _EditPairFields(String a, String b)
+      : a = TextEditingController(text: a),
+        b = TextEditingController(text: b);
+
+  final TextEditingController a;
+  final TextEditingController b;
+
+  void dispose() {
+    a.dispose();
+    b.dispose();
+  }
 }
 
 class _MemberEditSheetState extends State<_MemberEditSheet> {
@@ -709,6 +724,8 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
   bool _saving = false;
   bool _uploadingPhoto = false;
   String? _error;
+  final List<_EditPairFields> _educations = [];
+  final List<_EditPairFields> _jobs = [];
 
   @override
   void initState() {
@@ -746,6 +763,49 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
     } else {
       _relationship = rel.isEmpty ? 'Relative' : rel;
     }
+
+    final eduRaw = info['educations'];
+    if (eduRaw is List) {
+      for (final item in eduRaw.whereType<Map>()) {
+        final course = (item['course'] ?? '').toString();
+        final school = (item['school'] ?? '').toString();
+        if (course.isNotEmpty || school.isNotEmpty) {
+          _educations.add(_EditPairFields(course, school));
+        }
+      }
+    }
+    if (_educations.isEmpty) {
+      final legacyEdu = (info['education'] ?? '').toString().trim();
+      if (legacyEdu.isNotEmpty) {
+        _educations.add(_EditPairFields(legacyEdu, ''));
+      }
+    }
+    // Web parity: always show at least one editable education row.
+    if (_educations.isEmpty) {
+      _educations.add(_EditPairFields('', ''));
+    }
+
+    final jobsRaw = info['jobs'];
+    if (jobsRaw is List) {
+      for (final item in jobsRaw.whereType<Map>()) {
+        final title = (item['title'] ?? '').toString();
+        final place = (item['place'] ?? '').toString();
+        if (title.isNotEmpty || place.isNotEmpty) {
+          _jobs.add(_EditPairFields(title, place));
+        }
+      }
+    }
+    if (_jobs.isEmpty) {
+      final occupation = (info['occupation'] ?? '').toString().trim();
+      final workplace = (info['workplace'] ?? '').toString().trim();
+      if (occupation.isNotEmpty || workplace.isNotEmpty) {
+        _jobs.add(_EditPairFields(occupation, workplace));
+      }
+    }
+    // Web parity: always show at least one editable job row.
+    if (_jobs.isEmpty) {
+      _jobs.add(_EditPairFields('', ''));
+    }
   }
 
   @override
@@ -753,6 +813,12 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
     _name.dispose();
     _phone.dispose();
     _notes.dispose();
+    for (final e in _educations) {
+      e.dispose();
+    }
+    for (final j in _jobs) {
+      j.dispose();
+    }
     super.dispose();
   }
 
@@ -791,7 +857,17 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
     }
   }
 
-  Future<void> _persist(String phone) async {
+  Future<FamilyMember> _persist(String phone) async {
+    final educations = [
+      for (final e in _educations)
+        if (e.a.text.trim().isNotEmpty || e.b.text.trim().isNotEmpty)
+          {'course': e.a.text.trim(), 'school': e.b.text.trim()},
+    ];
+    final jobs = [
+      for (final j in _jobs)
+        if (j.a.text.trim().isNotEmpty || j.b.text.trim().isNotEmpty)
+          {'title': j.a.text.trim(), 'place': j.b.text.trim()},
+    ];
     final payload = <String, dynamic>{
       'name': _name.text.trim(),
       'location': _location.trim(),
@@ -799,6 +875,8 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
       'gender': _gender,
       'bloodGroup': _blood,
       'treeCardShow': _treeCardShow,
+      'educations': educations,
+      'jobs': jobs,
       if (_dob != null) 'dateOfBirth': _dob,
       if (_avatar != null && _avatar!.isNotEmpty) 'avatar': _avatar,
     };
@@ -806,11 +884,70 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
     if (!widget.member.isSiteCreator) {
       payload['relationship'] = _relationship;
     }
-    await context.read<FamilyApiService>().updateFamilyMember(
+    final res = await context.read<FamilyApiService>().updateFamilyMember(
           widget.familyId,
           widget.member.id,
           payload,
         );
+    final data = res.data;
+    if (data is Map && data['member'] is Map) {
+      final raw = Map<String, dynamic>.from(data['member'] as Map);
+      raw['isAdmin'] = widget.member.isAdmin;
+      raw['isOwner'] = widget.member.isOwner;
+      raw['userId'] ??= widget.member.userId;
+      raw['user_id'] ??= widget.member.userId;
+      raw['status'] ??= widget.member.status;
+      raw['invitePending'] = widget.member.invitePending;
+      return FamilyMember.fromJson(raw);
+    }
+
+    final nextInfo = Map<String, dynamic>.from(widget.member.profileInfo);
+    nextInfo['educations'] = educations;
+    nextInfo['jobs'] = jobs;
+    nextInfo['education'] =
+        educations.isNotEmpty ? (educations.first['course'] ?? '') : '';
+    nextInfo['occupation'] =
+        jobs.isNotEmpty ? (jobs.first['title'] ?? '') : '';
+    nextInfo['workplace'] =
+        jobs.isNotEmpty ? (jobs.first['place'] ?? '') : '';
+    nextInfo['bloodGroup'] = _blood;
+    nextInfo['treeCardShow'] = _treeCardShow;
+    nextInfo['notes'] = _notes.text.trim();
+    nextInfo['gender'] = _gender;
+    if (_dob != null) nextInfo['dateOfBirth'] = _dob;
+    if (_avatar != null && _avatar!.isNotEmpty) {
+      nextInfo['avatar'] = _avatar;
+      nextInfo['profileImage'] = _avatar;
+    }
+    if (phone.isNotEmpty) {
+      nextInfo['phone'] = phone;
+      nextInfo['contactNumber'] = phone;
+    }
+    nextInfo['location'] = _location.trim();
+    nextInfo['displayName'] = _name.text.trim();
+    nextInfo['name'] = _name.text.trim();
+
+    return FamilyMember(
+      id: widget.member.id,
+      name: _name.text.trim(),
+      userId: widget.member.userId,
+      relationship: widget.member.isSiteCreator
+          ? widget.member.relationship
+          : _relationship,
+      status: widget.member.status,
+      email: widget.member.email,
+      phone: phone.isNotEmpty ? phone : widget.member.phone,
+      avatar: _avatar ?? widget.member.avatar,
+      gender: _gender.isEmpty ? widget.member.gender : _gender,
+      location: _location.trim(),
+      emailStatus: widget.member.emailStatus,
+      joinedAt: widget.member.joinedAt,
+      isAlive: widget.member.isAlive,
+      isAdmin: widget.member.isAdmin,
+      isOwner: widget.member.isOwner,
+      invitePending: widget.member.invitePending,
+      profileInfo: nextInfo,
+    );
   }
 
   Future<void> _save() async {
@@ -876,9 +1013,9 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
       _error = null;
     });
     try {
-      await _persist(phone);
+      final updated = await _persist(phone);
       if (!mounted) return;
-      Navigator.pop(context, true);
+      Navigator.pop(context, updated);
     } catch (e) {
       setState(() {
         _error = e.toString();
@@ -1064,10 +1201,142 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
               onChanged: (v) => setState(() => _location = v),
             ),
             const SizedBox(height: 10),
+            const Divider(height: 28),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Education',
+                    style: AppTheme.body(weight: FontWeight.w800, size: 13),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _educations.length >= 8
+                      ? null
+                      : () => setState(
+                            () => _educations.add(_EditPairFields('', '')),
+                          ),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add'),
+                ),
+              ],
+            ),
+            ..._educations.asMap().entries.map((e) {
+              final i = e.key;
+              final row = e.value;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: row.a,
+                        decoration: const InputDecoration(
+                          labelText: 'Course / degree',
+                          hintText: 'Course / degree',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: row.b,
+                        decoration: const InputDecoration(
+                          labelText: 'School / college',
+                          hintText: 'School / college',
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Remove education',
+                      onPressed: () => setState(() {
+                        if (_educations.length <= 1) {
+                          row.a.clear();
+                          row.b.clear();
+                        } else {
+                          row.dispose();
+                          _educations.removeAt(i);
+                        }
+                      }),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              );
+            }),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Job',
+                    style: AppTheme.body(weight: FontWeight.w800, size: 13),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _jobs.length >= 8
+                      ? null
+                      : () => setState(
+                            () => _jobs.add(_EditPairFields('', '')),
+                          ),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add'),
+                ),
+              ],
+            ),
+            ..._jobs.asMap().entries.map((e) {
+              final i = e.key;
+              final row = e.value;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: row.a,
+                        decoration: const InputDecoration(
+                          labelText: 'Job title',
+                          hintText: 'Job title',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: row.b,
+                        decoration: const InputDecoration(
+                          labelText: 'Company / place',
+                          hintText: 'Company / place',
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Remove job',
+                      onPressed: () => setState(() {
+                        if (_jobs.length <= 1) {
+                          row.a.clear();
+                          row.b.clear();
+                        } else {
+                          row.dispose();
+                          _jobs.removeAt(i);
+                        }
+                      }),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              );
+            }),
+            const SizedBox(height: 8),
             Text(
               'Show on family tree',
               style: AppTheme.body(weight: FontWeight.w700, size: 13),
             ),
+            Text(
+              'Education name or job title under the name on the tree card.',
+              style: AppTheme.body(size: 12, color: AppTheme.muted),
+            ),
+            const SizedBox(height: 6),
             Wrap(
               spacing: 8,
               children: [
@@ -1078,7 +1347,7 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
                       setState(() => _treeCardShow = 'education'),
                 ),
                 ChoiceChip(
-                  label: const Text('Job'),
+                  label: const Text('Job title'),
                   selected: _treeCardShow == 'job',
                   onSelected: (_) => setState(() => _treeCardShow = 'job'),
                 ),
@@ -1099,7 +1368,7 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
                 Expanded(
                   child: OutlinedButton(
                     onPressed:
-                        _saving ? null : () => Navigator.pop(context, false),
+                        _saving ? null : () => Navigator.pop(context),
                     child: const Text('Cancel'),
                   ),
                 ),
@@ -1107,7 +1376,7 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
                 Expanded(
                   child: FilledButton(
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF0284C7),
+                      backgroundColor: AppTheme.forest,
                     ),
                     onPressed: _saving ? null : _save,
                     child: _saving
@@ -1116,10 +1385,10 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
                             height: 18,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Colors.black,
+                              color: Colors.white,
                             ),
                           )
-                        : const Text('Update Member'),
+                        : const Text('Save details'),
                   ),
                 ),
               ],

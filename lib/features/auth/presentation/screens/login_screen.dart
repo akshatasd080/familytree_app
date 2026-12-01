@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -28,16 +30,11 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscure = true;
   bool _signingIn = false;
   bool _lookupLoading = false;
-  bool _sendingLogin = false;
   Map<String, dynamic>? _lookupResult;
   List<Map<String, dynamic>> _familyResults = [];
   String? _error;
+  String? _inactiveCode;
   bool _inactive = false;
-
-  final _otpPhone = TextEditingController();
-  final _otpCode = TextEditingController();
-  final _newPass = TextEditingController();
-  final _confirmPass = TextEditingController();
 
   @override
   void dispose() {
@@ -46,10 +43,6 @@ class _LoginScreenState extends State<LoginScreen> {
     _checkPhone.dispose();
     _checkEmail.dispose();
     _familyQuery.dispose();
-    _otpPhone.dispose();
-    _otpCode.dispose();
-    _newPass.dispose();
-    _confirmPass.dispose();
     super.dispose();
   }
 
@@ -58,6 +51,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _signingIn = true;
       _error = null;
       _inactive = false;
+      _inactiveCode = null;
     });
     try {
       await context.read<AuthProvider>().login(
@@ -68,6 +62,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } on ApiException catch (e) {
       setState(() {
         _inactive = e.isInactiveBlock;
+        _inactiveCode = e.code;
         _error = e.message;
       });
     } catch (e) {
@@ -102,6 +97,8 @@ class _LoginScreenState extends State<LoginScreen> {
             ? Map<String, dynamic>.from(data)
             : {'message': data?.toString()};
       });
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
     } catch (e) {
       setState(() => _error = e.toString());
     } finally {
@@ -138,6 +135,8 @@ class _LoginScreenState extends State<LoginScreen> {
     final phone = TextEditingController();
     final message = TextEditingController();
     String? photoPath;
+    int? photoBytes;
+    String? localError;
 
     final ok = await showDialog<bool>(
       context: context,
@@ -150,16 +149,34 @@ class _LoginScreenState extends State<LoginScreen> {
               children: [
                 TextField(
                   controller: name,
-                  decoration: const InputDecoration(labelText: 'Your name'),
+                  decoration: const InputDecoration(labelText: 'Your name *'),
                 ),
                 TextField(
                   controller: email,
                   decoration: const InputDecoration(labelText: 'Email'),
+                  keyboardType: TextInputType.emailAddress,
                 ),
                 TextField(
                   controller: phone,
-                  decoration: const InputDecoration(labelText: 'Phone'),
+                  decoration: const InputDecoration(
+                    labelText: 'Mobile *',
+                    hintText: '10-digit Indian mobile',
+                    prefixText: '+91 ',
+                  ),
                   keyboardType: TextInputType.phone,
+                  onChanged: (v) {
+                    final digits = v.replaceAll(RegExp(r'\D'), '');
+                    final clipped = digits.length > 10
+                        ? digits.substring(0, 10)
+                        : digits;
+                    if (clipped != v) {
+                      phone.value = TextEditingValue(
+                        text: clipped,
+                        selection:
+                            TextSelection.collapsed(offset: clipped.length),
+                      );
+                    }
+                  },
                 ),
                 TextField(
                   controller: message,
@@ -170,12 +187,33 @@ class _LoginScreenState extends State<LoginScreen> {
                   onPressed: () async {
                     final file = await ImagePicker()
                         .pickImage(source: ImageSource.gallery);
-                    if (file != null) setLocal(() => photoPath = file.path);
+                    if (file == null) return;
+                    final len = await file.length();
+                    if (len > 2 * 1024 * 1024) {
+                      setLocal(() {
+                        localError = 'Photo must be 2MB or less';
+                        photoPath = null;
+                        photoBytes = null;
+                      });
+                      return;
+                    }
+                    setLocal(() {
+                      photoPath = file.path;
+                      photoBytes = len;
+                      localError = null;
+                    });
                   },
                   icon: const Icon(Icons.photo),
-                  label:
-                      Text(photoPath == null ? 'Add photo' : 'Photo selected'),
+                  label: Text(
+                    photoPath == null
+                        ? 'Add photo (max 2MB)'
+                        : 'Photo selected${photoBytes != null ? ' (${(photoBytes! / 1024).round()} KB)' : ''}',
+                  ),
                 ),
+                if (localError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(localError!, style: const TextStyle(color: Colors.red)),
+                ],
               ],
             ),
           ),
@@ -185,7 +223,19 @@ class _LoginScreenState extends State<LoginScreen> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: () {
+                if (name.text.trim().isEmpty) {
+                  setLocal(() => localError = 'Name is required');
+                  return;
+                }
+                if (!isValidIndianMobile(phone.text)) {
+                  setLocal(
+                    () => localError = 'Enter a valid 10-digit mobile number',
+                  );
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
               child: const Text('Send request'),
             ),
           ],
@@ -199,7 +249,7 @@ class _LoginScreenState extends State<LoginScreen> {
           'familyId': family['id'],
           'name': name.text.trim(),
           'email': email.text.trim(),
-          'phone': phone.text.trim(),
+          'phone': phone.text.replaceAll(RegExp(r'\D'), ''),
           'message': message.text.trim(),
         },
         photoPath: photoPath,
@@ -208,14 +258,42 @@ class _LoginScreenState extends State<LoginScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Join request sent')),
       );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      final msg = e.message;
+      final already = e.statusCode == 409 ||
+          RegExp(
+            r'already belongs to a family|already a member|sign in instead',
+            caseSensitive: false,
+          ).hasMatch(msg);
+      if (already) {
+        setState(() {
+          _email.text = isValidIndianMobile(phone.text)
+              ? phone.text.replaceAll(RegExp(r'\D'), '')
+              : email.text.trim();
+          _tab = 1;
+          _error = msg.isNotEmpty
+              ? msg
+              : 'You already belong to a family. Sign in instead.';
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Already a member — switch to Sign in')),
+        );
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('$e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
   }
 
-  Future<void> _openOtpPassword() async {
+  Future<void> _openOtpPassword({
+    String method = 'phone',
+    String? phone,
+    String? email,
+    bool autoSend = false,
+  }) async {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -224,95 +302,55 @@ class _LoginScreenState extends State<LoginScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 16,
-            right: 16,
-            bottom: MediaQuery.viewInsetsOf(ctx).bottom + 20,
-            top: 16,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Reset password with OTP', style: AppTheme.display(size: 20)),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _otpPhone,
-                decoration:
-                    const InputDecoration(labelText: 'Phone or email'),
-              ),
-              const SizedBox(height: 8),
-              FilledButton(
-                onPressed: () async {
-                  try {
-                    final id = normalizeLoginIdentifier(_otpPhone.text);
-                    final payload = isValidIndianMobile(id)
-                        ? {'phone': id}
-                        : {'email': id};
-                    await context
-                        .read<FamilyApiService>()
-                        .requestPasswordOtp(payload);
-                    if (ctx.mounted) {
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        const SnackBar(content: Text('OTP sent')),
-                      );
-                    }
-                  } catch (e) {
-                    if (ctx.mounted) {
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        SnackBar(content: Text('$e')),
-                      );
-                    }
-                  }
-                },
-                child: const Text('Send OTP'),
-              ),
-              TextField(
-                controller: _otpCode,
-                decoration: const InputDecoration(labelText: 'OTP'),
-              ),
-              TextField(
-                controller: _newPass,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'New password'),
-              ),
-              TextField(
-                controller: _confirmPass,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'Confirm'),
-              ),
-              const SizedBox(height: 8),
-              FilledButton(
-                onPressed: () async {
-                  try {
-                    final id = normalizeLoginIdentifier(_otpPhone.text);
-                    await context.read<FamilyApiService>().resetPasswordWithOtp({
-                      if (isValidIndianMobile(id)) 'phone': id else 'email': id,
-                      'otp': _otpCode.text.trim(),
-                      'newPassword': _newPass.text,
-                      'confirmPassword': _confirmPass.text,
-                    });
-                    if (ctx.mounted) {
-                      Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Password updated')),
-                      );
-                    }
-                  } catch (e) {
-                    if (ctx.mounted) {
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        SnackBar(content: Text('$e')),
-                      );
-                    }
-                  }
-                },
-                child: const Text('Reset password'),
-              ),
-            ],
-          ),
+        return _OtpPasswordSheet(
+          initialMethod: method,
+          initialPhone: phone ?? '',
+          initialEmail: email ?? '',
+          autoSend: autoSend,
+          onSuccess: (loginId, password) {
+            setState(() {
+              _email.text = loginId;
+              _password.text = password;
+              _tab = 1;
+            });
+          },
         );
       },
+    );
+  }
+
+  Future<void> _sendMemberOtp({
+    required String method,
+    required String? memberPhone,
+    required String? loginEmail,
+  }) async {
+    if (method == 'phone') {
+      if (memberPhone == null || !isValidIndianMobile(memberPhone)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Enter a valid mobile number first')),
+        );
+        return;
+      }
+      await _openOtpPassword(
+        method: 'phone',
+        phone: memberPhone,
+        autoSend: true,
+      );
+      return;
+    }
+
+    if (loginEmail == null || loginEmail.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No email on this account for OTP login.'),
+        ),
+      );
+      return;
+    }
+    await _openOtpPassword(
+      method: 'email',
+      email: loginEmail,
+      autoSend: true,
     );
   }
 
@@ -451,7 +489,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                 children: [
                                   Text(
                                     'New here?',
-                                    style: AppTheme.body(weight: FontWeight.w700),
+                                    style:
+                                        AppTheme.body(weight: FontWeight.w700),
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
@@ -535,6 +574,9 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   List<Widget> _signInBody() {
+    final inactiveTitle = _inactiveCode == 'MEMBER_INACTIVE'
+        ? 'Membership inactive'
+        : 'Family inactive';
     return [
       Text('Welcome back', style: AppTheme.display(size: 26)),
       const SizedBox(height: 6),
@@ -555,9 +597,7 @@ class _LoginScreenState extends State<LoginScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                (_error ?? '').toLowerCase().contains('membership')
-                    ? 'Membership inactive'
-                    : 'Family inactive',
+                inactiveTitle,
                 style: AppTheme.body(
                   size: 13,
                   weight: FontWeight.w800,
@@ -615,7 +655,9 @@ class _LoginScreenState extends State<LoginScreen> {
           suffixIcon: IconButton(
             onPressed: () => setState(() => _obscure = !_obscure),
             icon: Icon(
-              _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+              _obscure
+                  ? Icons.visibility_outlined
+                  : Icons.visibility_off_outlined,
             ),
           ),
         ),
@@ -623,7 +665,16 @@ class _LoginScreenState extends State<LoginScreen> {
       Align(
         alignment: Alignment.centerRight,
         child: TextButton(
-          onPressed: _openOtpPassword,
+          onPressed: () {
+            final id = normalizeLoginIdentifier(_email.text);
+            if (isValidIndianMobile(id)) {
+              _openOtpPassword(method: 'phone', phone: id);
+            } else if (id.contains('@')) {
+              _openOtpPassword(method: 'email', email: id.toLowerCase());
+            } else {
+              _openOtpPassword();
+            }
+          },
           child: Text(
             'Forgot password?',
             style: AppTheme.body(
@@ -651,6 +702,22 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   List<Widget> _findBody() {
+    final memberPhone = () {
+      final fromLookup =
+          (_lookupResult?['phone'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
+      if (isValidIndianMobile(fromLookup)) return fromLookup;
+      final fromField = normalizeLoginIdentifier(_checkPhone.text);
+      if (isValidIndianMobile(fromField)) return fromField;
+      return null;
+    }();
+    final rawEmail = (_lookupResult?['email'] ?? '').toString().trim();
+    final loginEmail = rawEmail.isNotEmpty &&
+            !rawEmail.endsWith('@phone.familytree.local')
+        ? rawEmail
+        : (_checkEmail.text.trim().isNotEmpty
+            ? _checkEmail.text.trim().toLowerCase()
+            : null);
+
     return [
       Text('Find my family', style: AppTheme.display(size: 24)),
       const SizedBox(height: 6),
@@ -704,69 +771,94 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               if (_lookupResult!['isMember'] == true) ...[
                 const SizedBox(height: 10),
-                Builder(
-                  builder: (_) {
-                    final rawEmail =
-                        (_lookupResult!['email'] ?? '').toString().trim();
-                    final loginEmail = rawEmail.isNotEmpty &&
-                            !rawEmail.endsWith('@phone.familytree.local')
-                        ? rawEmail
-                        : '';
-                    if (loginEmail.isEmpty) {
-                      return Text(
-                        'This account uses mobile login. Go to Sign in with your number.',
-                        style: AppTheme.body(
-                          size: 12,
-                          color: AppTheme.muted,
-                        ),
-                      );
-                    }
-                    return SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: _sendingLogin
-                            ? null
-                            : () async {
-                                setState(() => _sendingLogin = true);
-                                try {
-                                  final res = await context
-                                      .read<FamilyApiService>()
-                                      .sendFamilyLogin(loginEmail);
-                                  if (!mounted) return;
-                                  final msg = res.data is Map
-                                      ? (res.data['message'] ??
-                                              'Login details sent')
-                                          .toString()
-                                      : 'Login details sent';
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text(msg)),
-                                  );
-                                } catch (e) {
-                                  if (!mounted) return;
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('$e')),
-                                  );
-                                } finally {
-                                  if (mounted) {
-                                    setState(() => _sendingLogin = false);
-                                  }
-                                }
-                              },
-                        icon: _sendingLogin
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.black,
-                                ),
-                              )
-                            : const Icon(Icons.send, size: 18),
-                        label: const Text('Email login & password'),
+                if (memberPhone != null)
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () => _sendMemberOtp(
+                        method: 'phone',
+                        memberPhone: memberPhone,
+                        loginEmail: loginEmail,
                       ),
-                    );
-                  },
+                      icon: const Icon(Icons.smartphone, size: 18),
+                      label: Text('Send OTP to +91 $memberPhone'),
+                    ),
+                  ),
+                if (loginEmail != null) ...[
+                  if (memberPhone != null) const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () => _sendMemberOtp(
+                        method: 'email',
+                        memberPhone: memberPhone,
+                        loginEmail: loginEmail,
+                      ),
+                      icon: const Icon(Icons.mail_outline, size: 18),
+                      label: const Text('Send OTP to email'),
+                    ),
+                  ),
+                ],
+                if (memberPhone != null || loginEmail != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Use the OTP to set your password and sign in',
+                    style: AppTheme.body(size: 11, color: AppTheme.muted),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+                if (memberPhone == null && loginEmail == null) ...[
+                  Text(
+                    'This account has no mobile or email for OTP. Contact your family admin.',
+                    style: AppTheme.body(size: 12, color: AppTheme.muted),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF1F2A24),
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        _email.text = memberPhone ?? loginEmail ?? '';
+                        _tab = 1;
+                      });
+                    },
+                    child: const Text('Go to Sign in'),
+                  ),
                 ),
+              ] else ...[
+                const SizedBox(height: 10),
+                if (_lookupResult!['canCreateFamily'] == true)
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () => context.go('/family/register'),
+                      child: const Text('Create your family'),
+                    ),
+                  ),
+                if (_lookupResult!['canRequestJoin'] == true) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      onPressed: () {
+                        // Prefill find search or open join via family search section
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Search a family below and tap Join to request access',
+                            ),
+                          ),
+                        );
+                      },
+                      child: const Text('Request to join'),
+                    ),
+                  ),
+                ],
               ],
             ],
           ),
@@ -828,6 +920,358 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
       ),
     ];
+  }
+}
+
+/// OTP set-password sheet matching web Login.jsx (password field, cooldown, no bypass).
+class _OtpPasswordSheet extends StatefulWidget {
+  const _OtpPasswordSheet({
+    required this.initialMethod,
+    required this.initialPhone,
+    required this.initialEmail,
+    required this.onSuccess,
+    this.autoSend = false,
+  });
+
+  final String initialMethod;
+  final String initialPhone;
+  final String initialEmail;
+  final bool autoSend;
+  final void Function(String loginId, String password) onSuccess;
+
+  @override
+  State<_OtpPasswordSheet> createState() => _OtpPasswordSheetState();
+}
+
+class _OtpPasswordSheetState extends State<_OtpPasswordSheet> {
+  late String _method;
+  final _phone = TextEditingController();
+  final _email = TextEditingController();
+  final _otp = TextEditingController();
+  final _password = TextEditingController();
+  final _confirm = TextEditingController();
+  bool _otpSent = false;
+  bool _sending = false;
+  bool _saving = false;
+  bool _obscure = true;
+  bool _obscureConfirm = true;
+  int _waitSeconds = 0;
+  Timer? _waitTimer;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _method = widget.initialMethod;
+    _phone.text = widget.initialPhone;
+    _email.text = widget.initialEmail;
+    if (widget.autoSend) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _sendOtp());
+    }
+  }
+
+  @override
+  void dispose() {
+    _waitTimer?.cancel();
+    _phone.dispose();
+    _email.dispose();
+    _otp.dispose();
+    _password.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  void _startWait(int seconds) {
+    _waitTimer?.cancel();
+    setState(() => _waitSeconds = seconds);
+    _waitTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (_waitSeconds <= 1) {
+        t.cancel();
+        setState(() => _waitSeconds = 0);
+      } else {
+        setState(() => _waitSeconds -= 1);
+      }
+    });
+  }
+
+  Future<void> _sendOtp() async {
+    if (_sending || _waitSeconds > 0) return;
+    setState(() {
+      _error = null;
+      _sending = true;
+    });
+    try {
+      final api = context.read<FamilyApiService>();
+      if (_method == 'phone') {
+        final phone = normalizeLoginIdentifier(_phone.text);
+        if (!isValidIndianMobile(phone)) {
+          setState(() => _error = 'Enter a valid 10-digit mobile number');
+          return;
+        }
+        _phone.text = phone;
+        final res = await api.requestPasswordOtp({'phone': phone});
+        final msg = res.data is Map
+            ? (res.data['message']?.toString() ?? 'OTP sent to your mobile')
+            : 'OTP sent to your mobile';
+        setState(() {
+          _otpSent = true;
+        });
+        _startWait(60);
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(msg)));
+        }
+      } else {
+        final email = _email.text.trim().toLowerCase();
+        if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
+          setState(() => _error = 'Enter a valid email');
+          return;
+        }
+        _email.text = email;
+        final res = await api.requestPasswordOtp({'email': email});
+        final msg = res.data is Map
+            ? (res.data['message']?.toString() ?? 'OTP sent to your email')
+            : 'OTP sent to your email';
+        setState(() {
+          _otpSent = true;
+        });
+        _startWait(60);
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(msg)));
+        }
+      }
+    } on ApiException catch (e) {
+      final waitMs = e.data is Map ? e.data['waitMs'] : null;
+      if (waitMs is num && waitMs > 0) {
+        _startWait((waitMs / 1000).ceil());
+      }
+      setState(() => _error = e.message);
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _reset() async {
+    if (_saving) return;
+    final otp = _otp.text.replaceAll(RegExp(r'\D'), '');
+    final password = _password.text;
+    if (otp.length != 6) {
+      setState(() => _error = 'Enter the 6-digit OTP');
+      return;
+    }
+    if (password.length < 8) {
+      setState(() => _error = 'Password must be at least 8 characters');
+      return;
+    }
+    if (password != _confirm.text) {
+      setState(() => _error = 'Passwords do not match');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final api = context.read<FamilyApiService>();
+      final payload = <String, dynamic>{
+        'otp': otp,
+        'password': password,
+        if (_method == 'phone')
+          'phone': normalizeLoginIdentifier(_phone.text)
+        else
+          'email': _email.text.trim().toLowerCase(),
+      };
+      final res = await api.resetPasswordWithOtp(payload);
+      final msg = res.data is Map
+          ? (res.data['message']?.toString() ?? 'Password set. Sign in now.')
+          : 'Password set. Sign in now.';
+      final loginId = _method == 'phone'
+          ? normalizeLoginIdentifier(_phone.text)
+          : _email.text.trim().toLowerCase();
+      if (!mounted) return;
+      widget.onSuccess(loginId, password);
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        bottom: MediaQuery.viewInsetsOf(context).bottom + 20,
+        top: 16,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Reset password with OTP', style: AppTheme.display(size: 20)),
+            const SizedBox(height: 12),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(
+                  value: 'phone',
+                  label: Text('Mobile'),
+                  icon: Icon(Icons.smartphone),
+                ),
+                ButtonSegment(
+                  value: 'email',
+                  label: Text('Email'),
+                  icon: Icon(Icons.mail_outline),
+                ),
+              ],
+              selected: {_method},
+              onSelectionChanged: (s) {
+                setState(() {
+                  _method = s.first;
+                  _otpSent = false;
+                  _otp.clear();
+                  _error = null;
+                });
+              },
+            ),
+            const SizedBox(height: 12),
+            if (_method == 'phone')
+              TextField(
+                controller: _phone,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Mobile',
+                  prefixText: '+91 ',
+                ),
+              )
+            else
+              TextField(
+                controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(labelText: 'Email'),
+              ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: (_sending || _waitSeconds > 0) ? null : _sendOtp,
+                child: _sending
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(
+                        _waitSeconds > 0
+                            ? 'Resend OTP in ${_waitSeconds}s'
+                            : _otpSent
+                                ? 'Resend OTP'
+                                : (_method == 'email'
+                                    ? 'Send OTP to email'
+                                    : 'Send OTP to mobile'),
+                      ),
+              ),
+            ),
+            if (_otpSent) ...[
+              const SizedBox(height: 12),
+              Text(
+                _method == 'email'
+                    ? 'OTP sent to ${_email.text}. Enter code and set your password.'
+                    : 'OTP sent to +91 ${_phone.text}. Enter code and set your password.',
+                style: AppTheme.body(size: 12, color: AppTheme.forest),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _otp,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                decoration: const InputDecoration(
+                  labelText: 'OTP',
+                  counterText: '',
+                ),
+                onChanged: (v) {
+                  final digits = v.replaceAll(RegExp(r'\D'), '');
+                  if (digits != v) {
+                    _otp.value = TextEditingValue(
+                      text: digits,
+                      selection:
+                          TextSelection.collapsed(offset: digits.length),
+                    );
+                  }
+                },
+              ),
+              TextField(
+                controller: _password,
+                obscureText: _obscure,
+                decoration: InputDecoration(
+                  labelText: 'New password',
+                  hintText: 'At least 8 characters',
+                  suffixIcon: IconButton(
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                    icon: Icon(
+                      _obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                  ),
+                ),
+              ),
+              TextField(
+                controller: _confirm,
+                obscureText: _obscureConfirm,
+                decoration: InputDecoration(
+                  labelText: 'Confirm password',
+                  suffixIcon: IconButton(
+                    onPressed: () =>
+                        setState(() => _obscureConfirm = !_obscureConfirm),
+                    icon: Icon(
+                      _obscureConfirm
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF1F2A24),
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: _saving ? null : _reset,
+                  child: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Verify OTP & set password'),
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(_error!, style: const TextStyle(color: Colors.red)),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 }
 

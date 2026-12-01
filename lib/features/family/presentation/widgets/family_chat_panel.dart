@@ -5,6 +5,7 @@ import '../../../../app/theme.dart';
 import '../../../../core/utils/media_url.dart';
 import '../../data/family_api_service.dart';
 import '../providers/family_providers.dart';
+import 'family_chat_live.dart';
 
 /// 1:1 family chat — conversation list + message thread (web FamilyTree / Media parity).
 class FamilyChatPanel extends StatefulWidget {
@@ -42,17 +43,36 @@ class FamilyChatPanelState extends State<FamilyChatPanel> {
   bool _loadingThread = false;
   bool _sending = false;
   String _query = '';
+  FamilyChatLivePoller? _live;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      _ensureLivePoller();
       await loadConversations();
       final peer = widget.initialPeerUserId;
       if (peer != null && peer.isNotEmpty) {
         await openChat(peer);
       }
     });
+  }
+
+  void _ensureLivePoller() {
+    if (!mounted) return;
+    _live?.stop();
+    final api = context.read<FamilyApiService>();
+    _live = FamilyChatLivePoller(api: api, familyId: widget.familyId)
+      ..onConversations = (list) {
+        if (!mounted) return;
+        setState(() => _conversations = list);
+      }
+      ..onMessages = (merge) {
+        if (!mounted || _activePeerId == null) return;
+        setState(() => _messages = merge(_messages));
+      }
+      ..peerUserId = _activePeerId
+      ..start();
   }
 
   @override
@@ -62,6 +82,7 @@ class FamilyChatPanelState extends State<FamilyChatPanel> {
       _activePeerId = null;
       _peer = null;
       _messages = const [];
+      _ensureLivePoller();
       loadConversations();
     }
     final peer = widget.initialPeerUserId;
@@ -74,6 +95,7 @@ class FamilyChatPanelState extends State<FamilyChatPanel> {
 
   @override
   void dispose() {
+    _live?.stop();
     _draft.dispose();
     _search.dispose();
     _scroll.dispose();
@@ -120,6 +142,7 @@ class FamilyChatPanelState extends State<FamilyChatPanel> {
       _messages = const [];
       _peer = null;
     });
+    _live?.peerUserId = peerUserId;
     _notifyThread();
     try {
       final res = await context
@@ -142,6 +165,7 @@ class FamilyChatPanelState extends State<FamilyChatPanel> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
       setState(() => _activePeerId = null);
+      _live?.peerUserId = null;
       _notifyThread();
     } finally {
       if (mounted) setState(() => _loadingThread = false);
@@ -155,6 +179,7 @@ class FamilyChatPanelState extends State<FamilyChatPanel> {
       _messages = const [];
       _draft.clear();
     });
+    _live?.peerUserId = null;
     _notifyThread();
   }
 
@@ -180,6 +205,7 @@ class FamilyChatPanelState extends State<FamilyChatPanel> {
     final peerId = _activePeerId;
     if (body.isEmpty || peerId == null) return;
     setState(() => _sending = true);
+    _live?.pause = true;
     try {
       final res = await context
           .read<FamilyApiService>()
@@ -203,6 +229,7 @@ class FamilyChatPanelState extends State<FamilyChatPanel> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
+      _live?.pause = false;
       if (mounted) setState(() => _sending = false);
     }
   }

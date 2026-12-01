@@ -10,7 +10,8 @@ const _childTypes = {'son', 'daughter'};
 const _spouseTypes = {'husband', 'wife', 'spouse'};
 
 const double nodeW = 248;
-const double nodeH = 108;
+/// Keep room for avatar + 2–3 text lines + action row (avoids bottom overflow).
+const double nodeH = 118;
 const double spouseGap = 40;
 const double unitGap = 44;
 const double rowGap = 72;

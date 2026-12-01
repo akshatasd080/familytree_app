@@ -28,24 +28,24 @@ const _hindi = <String, ({String roman, String hi})>{
   'nephew': (roman: 'Bhatija', hi: 'भतीजा'),
   'niece': (roman: 'Bhatiji', hi: 'भतीजी'),
   'nephew / niece': (roman: 'Nephew / Niece', hi: 'भतीजा / भतीजी'),
-  'cousin': (roman: 'Cousin', hi: 'चचेरा / ममेरा'),
-  'cousin-in-law': (roman: 'Cousin-in-law', hi: 'साला / साली (cousin)'),
-  'brother-in-law': (roman: 'Sala / Jija', hi: 'साला / जीजा'),
-  'sister-in-law': (roman: 'Sali / Bhabhi', hi: 'साली / भाभी'),
-  'sibling-in-law': (roman: 'In-law sibling', hi: 'साला / साली'),
-  'father-in-law': (roman: 'Sasur', hi: 'ससुर'),
-  'mother-in-law': (roman: 'Saas', hi: 'सास'),
+  'cousin': (roman: 'Cousin', hi: 'चचेरा भाई / चचेरी बहन'),
+  'cousin-in-law': (roman: 'Cousin-in-law', hi: 'साला / साली'),
+  'brother-in-law': (roman: 'Brother-in-law', hi: 'साला / जीजा'),
+  'sister-in-law': (roman: 'Sister-in-law', hi: 'साली / भाभी'),
+  'sibling-in-law': (roman: 'Sibling-in-law', hi: 'साला / साली'),
+  'father-in-law': (roman: 'Father-in-law', hi: 'ससुर'),
+  'mother-in-law': (roman: 'Mother-in-law', hi: 'सास'),
   'parent-in-law': (roman: 'Parent-in-law', hi: 'ससुर / सास'),
-  'son-in-law': (roman: 'Damad', hi: 'दामाद'),
-  'daughter-in-law': (roman: 'Bahu', hi: 'बहू'),
+  'son-in-law': (roman: 'Son-in-law', hi: 'दामाद'),
+  'daughter-in-law': (roman: 'Daughter-in-law', hi: 'बहू'),
   'child-in-law': (roman: 'Child-in-law', hi: 'दामाद / बहू'),
-  'great-grandfather': (roman: 'Par-dada', hi: 'परदादा'),
-  'great-grandmother': (roman: 'Par-dadi', hi: 'परदादी'),
-  'great-grandparent': (roman: 'Great-grandparent', hi: 'परदादा-परदादी'),
+  'great-grandfather': (roman: 'Great-grandfather', hi: 'परदादा'),
+  'great-grandmother': (roman: 'Great-grandmother', hi: 'परदादी'),
+  'great-grandparent': (roman: 'Great-grandparent', hi: 'परदादा / परदादी'),
   'great-uncle': (roman: 'Great-uncle', hi: 'ताऊ / मामा'),
   'great-aunt': (roman: 'Great-aunt', hi: 'ताई / बुआ'),
   'great-uncle / aunt': (roman: 'Great-uncle / aunt', hi: 'ताऊ / ताई'),
-  'relative': (roman: 'Rishtedar', hi: 'रिश्तेदार'),
+  'relative': (roman: 'Relative', hi: 'रिश्तेदार'),
 };
 
 String _normalizeLabel(String? label) => (label ?? '')
@@ -61,13 +61,14 @@ String _normalizeLabel(String? label) => (label ?? '')
       ? 'Relative'
       : (label ?? 'Relative').trim();
   final hi = hindiForRelation(base);
+  // English title only — match web relationshipFinder.js (no "Brother (Bhai)").
   if (hi == null) {
     return (title: base, hindi: '', roman: '');
   }
   return (
-    title: '$base (${hi.roman})',
+    title: base,
     hindi: hi.hi,
-    roman: hi.roman,
+    roman: '',
   );
 }
 

@@ -265,6 +265,18 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
     });
   }
 
+  Future<void> _openEditDetails() async {
+    if (!(widget.isAdmin || _isMe)) return;
+    final updated = await showMemberEditSheet(
+      context: context,
+      member: _member,
+      familyId: widget.familyId,
+    );
+    if (!mounted || updated == null) return;
+    setState(() => _member = updated);
+    await widget.onChanged();
+  }
+
   @override
   Widget build(BuildContext context) {
     final enriched = _enriched;
@@ -496,24 +508,57 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                           ),
                         ],
                       ),
-                      if (canAdmin) ...[
+                      if (widget.isAdmin || _isMe || canAdmin) ...[
                         const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: const Color(0xFF0369A1),
-                              side: const BorderSide(color: Color(0xFF7DD3FC)),
-                              backgroundColor: const Color(0xFFF0F9FF),
-                            ),
-                            onPressed: _toggleAdmin,
-                            icon: const Icon(Icons.shield_outlined, size: 16),
-                            label: Text(
-                              _member.isAdmin
-                                  ? 'Remove family admin'
-                                  : 'Make family admin',
-                            ),
-                          ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (widget.isAdmin || _isMe)
+                              ActionChip(
+                                avatar: Icon(
+                                  Icons.edit_outlined,
+                                  size: 16,
+                                  color: AppTheme.forest,
+                                ),
+                                label: Text(
+                                  widget.isAdmin ? 'Edit profile' : 'Edit details',
+                                  style: AppTheme.body(
+                                    size: 11,
+                                    weight: FontWeight.w700,
+                                  ),
+                                ),
+                                backgroundColor: Colors.white,
+                                side: BorderSide(color: AppTheme.borderSoft),
+                                onPressed: _openEditDetails,
+                              ),
+                            if (canAdmin)
+                              ActionChip(
+                                avatar: const Icon(
+                                  Icons.shield_outlined,
+                                  size: 16,
+                                  color: Color(0xFF0369A1),
+                                ),
+                                label: Text(
+                                  _member.isAdmin
+                                      ? 'Remove admin'
+                                      : 'Make admin',
+                                  style: AppTheme.body(
+                                    size: 11,
+                                    weight: FontWeight.w700,
+                                  ),
+                                ),
+                                backgroundColor: _member.isAdmin
+                                    ? AppTheme.forest.withValues(alpha: 0.12)
+                                    : Colors.white,
+                                side: BorderSide(
+                                  color: _member.isAdmin
+                                      ? AppTheme.forest
+                                      : const Color(0xFF7DD3FC),
+                                ),
+                                onPressed: _toggleAdmin,
+                              ),
+                          ],
                         ),
                       ],
                       const SizedBox(height: 12),
@@ -642,6 +687,7 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                           jobPrivate: jobPrivate,
                           blood: blood,
                           bloodPrivate: bloodPrivate,
+                          canEdit: widget.isAdmin || _isMe,
                         ),
                       ),
                     ],
@@ -660,20 +706,11 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                             style: FilledButton.styleFrom(
                               backgroundColor: AppTheme.forest,
                             ),
-                            onPressed: () async {
-                              final changed = await showMemberEditSheet(
-                                context: context,
-                                member: _member,
-                                familyId: widget.familyId,
-                              );
-                              if (!mounted) return;
-                              if (changed) {
-                                Navigator.pop(context);
-                                await widget.onChanged();
-                              }
-                            },
+                            onPressed: _openEditDetails,
                             icon: const Icon(Icons.edit_outlined),
-                            label: const Text('Edit details'),
+                            label: Text(
+                              widget.isAdmin ? 'Edit profile' : 'Edit details',
+                            ),
                           ),
                         ),
                       if (widget.onShowTheirTree != null &&
@@ -763,6 +800,7 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
     required bool jobPrivate,
     required String blood,
     required bool bloodPrivate,
+    required bool canEdit,
   }) {
     switch (_tab) {
       case 'photos':
@@ -772,7 +810,8 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
         if (_photos.isEmpty) {
           return const _EmptyTab(
             icon: Icons.photo_library_outlined,
-            message: 'No photos shared yet.',
+            message: 'No photos yet',
+            hint: 'Shared album photos will appear in this gallery.',
           );
         }
         return GridView.builder(
@@ -804,32 +843,116 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
       case 'job':
         if (jobPrivate) {
           return const _EmptyTab(
-            icon: Icons.work_outline,
+            icon: Icons.lock_outline,
             message: 'Job is private',
+            hint: 'Only this member and admins can view work details.',
           );
         }
-        if (jobs.isNotEmpty) {
+        final jobRows = jobs.isNotEmpty
+            ? jobs
+            : (occupation.isNotEmpty || workplace.isNotEmpty)
+                ? [
+                    <String, dynamic>{
+                      'title': occupation,
+                      'place': workplace,
+                    },
+                  ]
+                : const <Map<String, dynamic>>[];
+        if (jobRows.isNotEmpty) {
           return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final job in jobs)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text((job['title'] ?? 'Job').toString()),
-                  subtitle: (job['place'] ?? '').toString().isEmpty
-                      ? null
-                      : Text(job['place'].toString()),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'WORK',
+                      style: AppTheme.body(
+                        size: 11,
+                        weight: FontWeight.w800,
+                        color: AppTheme.muted,
+                      ),
+                    ),
+                  ),
+                  if (canEdit)
+                    TextButton.icon(
+                      onPressed: _openEditDetails,
+                      icon: const Icon(Icons.edit_outlined, size: 14),
+                      label: const Text('Edit'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.forest,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                ],
+              ),
+              for (final job in jobRows)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.borderSoft),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF7ED),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.work_outline,
+                            size: 16,
+                            color: Color(0xFFB45309),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                (job['title'] ?? '—').toString().isEmpty
+                                    ? '—'
+                                    : job['title'].toString(),
+                                style: AppTheme.body(
+                                  size: 13,
+                                  weight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                (job['place'] ?? '').toString().isEmpty
+                                    ? 'Workplace not added'
+                                    : job['place'].toString(),
+                                style: AppTheme.body(
+                                  size: 12,
+                                  color: AppTheme.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
             ],
           );
         }
-        if (occupation.isNotEmpty || workplace.isNotEmpty) {
-          return Text(
-            [occupation, workplace].where((e) => e.isNotEmpty).join(' · '),
-          );
-        }
-        return const _EmptyTab(
+        return _EmptyTab(
           icon: Icons.work_outline,
-          message: 'No job added yet.',
+          message: 'No job yet',
+          hint: 'Role and workplace will show here when added.',
+          actionLabel: canEdit ? 'Add job' : null,
+          onAction: canEdit ? _openEditDetails : null,
         );
       case 'blood':
         if (bloodPrivate && blood.isEmpty) {
@@ -839,63 +962,168 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
           );
         }
         if (blood.isNotEmpty) {
-          return Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 28),
-            decoration: BoxDecoration(
-              color: AppTheme.dangerFill,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              children: [
-                const Icon(Icons.water_drop, color: Color(0xFFF43F5E)),
-                const SizedBox(height: 4),
-                Text(
-                  'BLOOD GROUP',
-                  style: AppTheme.body(
-                    size: 10,
-                    weight: FontWeight.w800,
-                    color: const Color(0xFFFB7185),
+          return Column(
+            children: [
+              if (canEdit)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: _openEditDetails,
+                    icon: const Icon(Icons.edit_outlined, size: 14),
+                    label: const Text('Edit'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppTheme.forest,
+                      visualDensity: VisualDensity.compact,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(blood, style: AppTheme.display(size: 28)),
-              ],
-            ),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 28),
+                decoration: BoxDecoration(
+                  color: AppTheme.dangerFill,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  children: [
+                    const Icon(Icons.water_drop, color: Color(0xFFF43F5E)),
+                    const SizedBox(height: 4),
+                    Text(
+                      'BLOOD GROUP',
+                      style: AppTheme.body(
+                        size: 10,
+                        weight: FontWeight.w800,
+                        color: const Color(0xFFFB7185),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(blood, style: AppTheme.display(size: 28)),
+                  ],
+                ),
+              ),
+            ],
           );
         }
-        return const _EmptyTab(
+        return _EmptyTab(
           icon: Icons.water_drop_outlined,
           message: 'Blood group not shared.',
+          actionLabel: canEdit ? 'Add blood group' : null,
+          onAction: canEdit ? _openEditDetails : null,
         );
       case 'education':
       default:
         if (educationPrivate) {
           return const _EmptyTab(
-            icon: Icons.school_outlined,
+            icon: Icons.lock_outline,
             message: 'Education is private',
+            hint: 'Only this member and admins can view education details.',
           );
         }
-        if (educations.isNotEmpty) {
+        final eduRows = educations.isNotEmpty
+            ? educations
+            : educationText.isNotEmpty
+                ? [
+                    <String, dynamic>{
+                      'course': educationText,
+                      'school': '',
+                    },
+                  ]
+                : const <Map<String, dynamic>>[];
+        if (eduRows.isNotEmpty) {
           return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final edu in educations)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text((edu['course'] ?? 'Education').toString()),
-                  subtitle: (edu['school'] ?? '').toString().isEmpty
-                      ? null
-                      : Text(edu['school'].toString()),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'EDUCATION',
+                      style: AppTheme.body(
+                        size: 11,
+                        weight: FontWeight.w800,
+                        color: AppTheme.muted,
+                      ),
+                    ),
+                  ),
+                  if (canEdit)
+                    TextButton.icon(
+                      onPressed: _openEditDetails,
+                      icon: const Icon(Icons.edit_outlined, size: 14),
+                      label: const Text('Edit'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.forest,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                ],
+              ),
+              for (final edu in eduRows)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.borderSoft),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFECFDF5),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.school_outlined,
+                            size: 16,
+                            color: Color(0xFF047857),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                (edu['course'] ?? '—').toString().isEmpty
+                                    ? '—'
+                                    : edu['course'].toString(),
+                                style: AppTheme.body(
+                                  size: 13,
+                                  weight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                (edu['school'] ?? '').toString().isEmpty
+                                    ? 'School not added'
+                                    : edu['school'].toString(),
+                                style: AppTheme.body(
+                                  size: 12,
+                                  color: AppTheme.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
             ],
           );
         }
-        if (educationText.isNotEmpty) {
-          return Text(educationText);
-        }
-        return const _EmptyTab(
+        return _EmptyTab(
           icon: Icons.school_outlined,
-          message: 'No education added yet.',
+          message: 'No education yet',
+          hint: 'Degrees and schools will show here when added.',
+          actionLabel: canEdit ? 'Add education' : null,
+          onAction: canEdit ? _openEditDetails : null,
         );
     }
   }
@@ -937,31 +1165,69 @@ class _InfoRow extends StatelessWidget {
 }
 
 class _EmptyTab extends StatelessWidget {
-  const _EmptyTab({required this.icon, required this.message});
+  const _EmptyTab({
+    required this.icon,
+    required this.message,
+    this.hint,
+    this.actionLabel,
+    this.onAction,
+  });
 
   final IconData icon;
   final String message;
+  final String? hint;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 28),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       child: Column(
         children: [
           Container(
-            width: 42,
-            height: 42,
+            width: 36,
+            height: 36,
             decoration: BoxDecoration(
-              color: AppTheme.softFill,
-              shape: BoxShape.circle,
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppTheme.borderSoft),
             ),
-            child: Icon(icon, color: AppTheme.muted, size: 20),
+            child: Icon(icon, size: 18, color: AppTheme.forest),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Text(
             message,
-            style: AppTheme.body(size: 13, color: AppTheme.muted),
+            textAlign: TextAlign.center,
+            style: AppTheme.body(
+              color: AppTheme.ink,
+              size: 13,
+              weight: FontWeight.w700,
+            ),
           ),
+          if (hint != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              hint!,
+              textAlign: TextAlign.center,
+              style: AppTheme.body(color: AppTheme.muted, size: 11),
+            ),
+          ],
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppTheme.forest,
+                  minimumSize: const Size.fromHeight(36),
+                ),
+                onPressed: onAction,
+                icon: const Icon(Icons.edit_outlined, size: 14),
+                label: Text(actionLabel!),
+              ),
+            ),
+          ],
         ],
       ),
     );

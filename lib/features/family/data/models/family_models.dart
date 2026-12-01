@@ -137,9 +137,30 @@ class FamilyMember {
     final profileMap = profile is Map
         ? Map<String, dynamic>.from(profile)
         : <String, dynamic>{};
-    // Tree graph may expose privacy at top-level; keep it on profileInfo.
+    // Tree/list APIs may expose privacy + education/job at top-level; keep on profileInfo.
     if (profileMap['privacy'] == null && json['privacy'] is Map) {
       profileMap['privacy'] = Map<String, dynamic>.from(json['privacy'] as Map);
+    }
+    if (profileMap['educations'] == null && json['educations'] is List) {
+      profileMap['educations'] = json['educations'];
+    }
+    if (profileMap['jobs'] == null && json['jobs'] is List) {
+      profileMap['jobs'] = json['jobs'];
+    }
+    if ((profileMap['education'] == null ||
+            profileMap['education'].toString().isEmpty) &&
+        json['education'] != null) {
+      profileMap['education'] = json['education'];
+    }
+    if ((profileMap['occupation'] == null ||
+            profileMap['occupation'].toString().isEmpty) &&
+        json['occupation'] != null) {
+      profileMap['occupation'] = json['occupation'];
+    }
+    if ((profileMap['workplace'] == null ||
+            profileMap['workplace'].toString().isEmpty) &&
+        json['workplace'] != null) {
+      profileMap['workplace'] = json['workplace'];
     }
     final aliveRaw = json['is_alive'] ?? json['isAlive'] ?? profileMap['isAlive'];
     final accessRole = (profileMap['accessRole'] ?? profileMap['role'] ?? '')

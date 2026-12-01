@@ -993,7 +993,7 @@ class _MemberNode extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
         decoration: BoxDecoration(
           color: selected
               ? (theme.mode == 'dark'
@@ -1026,7 +1026,7 @@ class _MemberNode extends StatelessWidget {
                       clipBehavior: Clip.none,
                       children: [
                         CircleAvatar(
-                          radius: 20,
+                          radius: 18,
                           backgroundColor:
                               AppTheme.forest.withValues(alpha: 0.12),
                           backgroundImage:
@@ -1037,7 +1037,8 @@ class _MemberNode extends StatelessWidget {
                                       ? member.name[0].toUpperCase()
                                       : '?',
                                   style: TextStyle(
-                                    fontSize: 14,
+                                    fontSize: 13,
+                                    height: 1.1,
                                     fontWeight: FontWeight.w800,
                                     color: AppTheme.forest,
                                   ),
@@ -1077,7 +1078,8 @@ class _MemberNode extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontWeight: FontWeight.w800,
-                                    fontSize: 14,
+                                    fontSize: 13,
+                                    height: 1.15,
                                     color: pending
                                         ? const Color(0xFF9F1239)
                                         : theme.cardText,
@@ -1089,7 +1091,7 @@ class _MemberNode extends StatelessWidget {
                                   margin: const EdgeInsets.only(left: 4),
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 6,
-                                    vertical: 2,
+                                    vertical: 1,
                                   ),
                                   decoration: BoxDecoration(
                                     color: const Color(0xFFFBBF24),
@@ -1099,6 +1101,7 @@ class _MemberNode extends StatelessWidget {
                                     'YOU',
                                     style: TextStyle(
                                       fontSize: 9,
+                                      height: 1.1,
                                       fontWeight: FontWeight.w800,
                                       color: Colors.white,
                                     ),
@@ -1109,7 +1112,7 @@ class _MemberNode extends StatelessWidget {
                                   margin: const EdgeInsets.only(left: 4),
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 6,
-                                    vertical: 2,
+                                    vertical: 1,
                                   ),
                                   decoration: BoxDecoration(
                                     color: const Color(0xFFE0F2FE),
@@ -1119,6 +1122,7 @@ class _MemberNode extends StatelessWidget {
                                     'ADMIN',
                                     style: TextStyle(
                                       fontSize: 9,
+                                      height: 1.1,
                                       fontWeight: FontWeight.w800,
                                       color: Color(0xFF0369A1),
                                     ),
@@ -1129,7 +1133,7 @@ class _MemberNode extends StatelessWidget {
                                   margin: const EdgeInsets.only(left: 4),
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 6,
-                                    vertical: 2,
+                                    vertical: 1,
                                   ),
                                   decoration: BoxDecoration(
                                     color: const Color(0xFFFFF1F2),
@@ -1142,6 +1146,7 @@ class _MemberNode extends StatelessWidget {
                                     'PENDING',
                                     style: TextStyle(
                                       fontSize: 9,
+                                      height: 1.1,
                                       fontWeight: FontWeight.w800,
                                       color: Color(0xFFE11D48),
                                     ),
@@ -1149,13 +1154,14 @@ class _MemberNode extends StatelessWidget {
                                 ),
                             ],
                           ),
-                          const SizedBox(height: 3),
+                          const SizedBox(height: 2),
                           Text(
                             roleLabel,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 11,
+                              height: 1.15,
                               fontWeight: FontWeight.w700,
                               color: isFocus && !isMe
                                   ? const Color(0xFF0284C7)
@@ -1163,13 +1169,14 @@ class _MemberNode extends StatelessWidget {
                             ),
                           ),
                           if (_cardDetail.isNotEmpty) ...[
-                            const SizedBox(height: 2),
+                            const SizedBox(height: 1),
                             Text(
                               _cardDetail,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 10,
+                                height: 1.1,
                                 fontWeight: FontWeight.w600,
                                 color: theme.cardMuted,
                               ),
@@ -1182,7 +1189,7 @@ class _MemberNode extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 5),
             Row(
               children: [
                 _NodeAction(
@@ -1193,7 +1200,7 @@ class _MemberNode extends StatelessWidget {
                   onTap: onTap,
                 ),
                 if (onMakeAdmin != null) ...[
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 5),
                   _NodeAction(
                     icon: member.isAdmin
                         ? Icons.shield_outlined
@@ -1204,7 +1211,7 @@ class _MemberNode extends StatelessWidget {
                   ),
                 ],
                 if (canAdd && onLink != null) ...[
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 5),
                   _NodeAction(
                     icon: Icons.link,
                     color: Colors.black,
@@ -1213,7 +1220,7 @@ class _MemberNode extends StatelessWidget {
                   ),
                 ],
                 if (canAdd && onAdd != null) ...[
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 5),
                   _NodeAction(
                     icon: Icons.add,
                     color: Colors.black,
@@ -1222,7 +1229,7 @@ class _MemberNode extends StatelessWidget {
                   ),
                 ],
                 if (showExpand && onExpand != null) ...[
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 5),
                   _NodeAction(
                     icon: Icons.unfold_more,
                     color: AppTheme.forest,
@@ -1258,8 +1265,8 @@ class _NodeAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 30,
-      height: 30,
+      width: 28,
+      height: 28,
       child: Material(
         color: bg,
         borderRadius: BorderRadius.circular(8),
@@ -1271,7 +1278,7 @@ class _NodeAction extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
               border: border == null ? null : Border.all(color: border!),
             ),
-            child: Icon(icon, size: 16, color: color),
+            child: Icon(icon, size: 15, color: color),
           ),
         ),
       ),

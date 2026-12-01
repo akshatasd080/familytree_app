@@ -25,6 +25,7 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
   List<FamilyMember> _members = const [];
   List<Map<String, dynamic>> _pending = const [];
   List<Map<String, dynamic>> _joinRequests = const [];
+  List<Map<String, dynamic>> _myInvites = const [];
   bool _loading = true;
   bool _isAdmin = false;
   String? _error;
@@ -80,6 +81,7 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
         _members = const [];
         _pending = const [];
         _joinRequests = const [];
+        _myInvites = const [];
       });
       return;
     }
@@ -92,6 +94,24 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
 
     try {
       final api = context.read<FamilyApiService>();
+      var myInvites = <Map<String, dynamic>>[];
+      try {
+        final invRes = await api.listMyInvitations();
+        final invData = invRes.data;
+        List invList = const [];
+        if (invData is Map && invData['invitations'] is List) {
+          invList = invData['invitations'] as List;
+        } else if (invData is List) {
+          invList = invData;
+        }
+        myInvites = invList
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      } catch (_) {
+        myInvites = const [];
+      }
+
       final membersRes = await api.listFamilyMembers(familyId);
       if (!mounted) return;
 
@@ -140,6 +160,7 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
         _members = members;
         _pending = pending;
         _joinRequests = joins;
+        _myInvites = myInvites;
         _loading = false;
       });
     } catch (e) {
@@ -148,6 +169,45 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
         _loading = false;
         _error = e.toString();
       });
+    }
+  }
+
+  Future<void> _acceptMyInvite(String invitationId) async {
+    setState(() => _busyId = invitationId);
+    try {
+      await context.read<FamilyApiService>().acceptInvitation(invitationId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Invitation accepted')),
+      );
+      await context.read<FamilySessionProvider>().loadMine();
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Accept failed: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  Future<void> _rejectMyInvite(String invitationId) async {
+    setState(() => _busyId = invitationId);
+    try {
+      await context.read<FamilyApiService>().rejectInvitation(invitationId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Invitation rejected')),
+      );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Reject failed: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _busyId = null);
     }
   }
 
@@ -326,6 +386,83 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
                       children: [
+                        if (_myInvites.isNotEmpty) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AppTheme.amber50,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: AppTheme.amber200),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Invitations for you',
+                                  style: AppTheme.body(
+                                    weight: FontWeight.w800,
+                                    color: const Color(0xFF78350F),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                ..._myInvites.map((inv) {
+                                  final id = (inv['id'] ?? '').toString();
+                                  final busy = _busyId == id;
+                                  return Container(
+                                    width: double.infinity,
+                                    margin: const EdgeInsets.only(bottom: 8),
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.card,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border:
+                                          Border.all(color: AppTheme.amber200),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '${inv['invitedBy'] ?? 'A family admin'} invited you to join ${inv['familyName'] ?? 'a family'} as ${inv['relationship'] ?? 'member'}',
+                                          style: AppTheme.body(size: 13),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Wrap(
+                                          spacing: 8,
+                                          children: [
+                                            FilledButton(
+                                              onPressed: busy
+                                                  ? null
+                                                  : () => _acceptMyInvite(id),
+                                              child: busy
+                                                  ? const SizedBox(
+                                                      width: 16,
+                                                      height: 16,
+                                                      child:
+                                                          CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                      ),
+                                                    )
+                                                  : const Text('Accept'),
+                                            ),
+                                            OutlinedButton(
+                                              onPressed: busy
+                                                  ? null
+                                                  : () => _rejectMyInvite(id),
+                                              child: const Text('Reject'),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
                         Row(
                           children: [
                             Expanded(

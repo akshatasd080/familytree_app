@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../../app/theme.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
+import 'family_chat_live.dart';
 
 /// Family private rooms — list, create, invite, chat (web Media parity).
 class FamilyRoomPanel extends StatefulWidget {
@@ -34,11 +35,30 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
   bool _roomLoading = false;
   bool _sending = false;
   List<String> _invitePick = const [];
+  FamilyChatLivePoller? _live;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => loadRooms());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _ensureLivePoller();
+      loadRooms();
+    });
+  }
+
+  void _ensureLivePoller() {
+    if (!mounted) return;
+    _live?.stop();
+    final api = context.read<FamilyApiService>();
+    _live = FamilyChatLivePoller(api: api, familyId: widget.familyId)
+      ..onRoomMessages = (merge) {
+        if (!mounted || _openRoom == null) return;
+        setState(() => _roomMessages = merge(_roomMessages));
+      }
+      ..roomId = (_openRoom?['id'] ?? '').toString().isEmpty
+          ? null
+          : (_openRoom?['id'] ?? '').toString()
+      ..start();
   }
 
   @override
@@ -46,12 +66,14 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.familyId != widget.familyId) {
       closeRoom();
+      _ensureLivePoller();
       loadRooms();
     }
   }
 
   @override
   void dispose() {
+    _live?.stop();
     _draft.dispose();
     _scroll.dispose();
     super.dispose();
@@ -93,6 +115,7 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
       _draft.clear();
       _invitePick = const [];
     });
+    _live?.roomId = null;
   }
 
   Future<void> openRoom(String roomId) async {
@@ -101,6 +124,7 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
       _openRoom = {'id': roomId, 'name': 'Room'};
       _invitePick = const [];
     });
+    _live?.roomId = roomId;
     try {
       final res = await context
           .read<FamilyApiService>()
@@ -134,6 +158,7 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
     final roomId = (_openRoom?['id'] ?? '').toString();
     if (body.isEmpty || roomId.isEmpty) return;
     setState(() => _sending = true);
+    _live?.pause = true;
     try {
       final res = await context
           .read<FamilyApiService>()
@@ -155,6 +180,7 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
+      _live?.pause = false;
       if (mounted) setState(() => _sending = false);
     }
   }
