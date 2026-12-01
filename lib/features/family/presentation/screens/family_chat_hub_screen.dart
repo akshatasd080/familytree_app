@@ -13,7 +13,9 @@ import '../widgets/family_room_panel.dart';
 
 /// Messages inbox — Direct + Rooms, mockup-style UI.
 class FamilyChatHubScreen extends StatefulWidget {
-  const FamilyChatHubScreen({super.key});
+  const FamilyChatHubScreen({super.key, this.initialPeerUserId});
+
+  final String? initialPeerUserId;
 
   @override
   State<FamilyChatHubScreen> createState() => _FamilyChatHubScreenState();
@@ -29,15 +31,27 @@ class _FamilyChatHubScreenState extends State<FamilyChatHubScreen>
   bool _inThread = false;
   bool _inRoom = false;
   String? _error;
+  String? _pendingPeer;
 
   @override
   void initState() {
     super.initState();
+    _pendingPeer = widget.initialPeerUserId;
     _tabs = TabController(length: 2, vsync: this);
     _tabs.addListener(() {
       if (!_tabs.indexIsChanging) setState(() {});
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void didUpdateWidget(covariant FamilyChatHubScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialPeerUserId != oldWidget.initialPeerUserId &&
+        (widget.initialPeerUserId ?? '').isNotEmpty) {
+      _pendingPeer = widget.initialPeerUserId;
+      _openPendingPeer();
+    }
   }
 
   @override
@@ -78,11 +92,23 @@ class _FamilyChatHubScreenState extends State<FamilyChatHubScreen>
           .toList();
       _chatKey.currentState?.loadConversations();
       _roomKey.currentState?.loadRooms();
+      await _openPendingPeer();
     } catch (e) {
       _error = e.toString();
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _openPendingPeer() async {
+    final peer = _pendingPeer;
+    if (peer == null || peer.isEmpty) return;
+    _pendingPeer = null;
+    _tabs.animateTo(0);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    if (!mounted) return;
+    await _chatKey.currentState?.openChat(peer);
+    if (mounted) setState(() => _inThread = true);
   }
 
   Future<void> _createRoom() async {
@@ -371,6 +397,7 @@ class _FamilyChatHubScreenState extends State<FamilyChatHubScreen>
                                     key: _chatKey,
                                     familyId: familyId,
                                     styledInbox: true,
+                                    initialPeerUserId: widget.initialPeerUserId,
                                     onThreadChanged: (open) =>
                                         setState(() => _inThread = open),
                                   ),

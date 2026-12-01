@@ -49,6 +49,10 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Family Tree uses the microphone for chat speech-to-text.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Family Tree converts your speech into chat messages.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

@@ -1,10 +1,10 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../app/router.dart';
 import '../../../../app/theme.dart';
 import '../../../../core/utils/media_url.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
@@ -756,9 +756,9 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen> {
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
-                onPressed: () => context.go('/family/chat'),
+                onPressed: () => context.openChat(),
                 icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                label: const Text('Message'),
+                label: const Text('Messages'),
               ),
             ),
           ],
@@ -1253,39 +1253,32 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen> {
                     onChanged: (v) => setState(() => _location.text = v),
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _PrivacyFieldHeader(
-                              label: 'Date of birth',
-                              value: _privacy['dateOfBirth'] ?? 'private',
-                              onChanged: (v) => setState(
-                                () => _privacy = {
-                                  ..._privacy,
-                                  'dateOfBirth': v,
-                                },
-                              ),
-                            ),
-                            _DateField(
-                              label: 'Date of birth',
-                              value: _dob,
-                              onTap: () => _pickDate(marriage: false),
-                            ),
-                          ],
+                  ResponsiveFormRow(
+                    left: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _PrivacyFieldHeader(
+                          label: 'Date of birth',
+                          value: _privacy['dateOfBirth'] ?? 'private',
+                          onChanged: (v) => setState(
+                            () => _privacy = {
+                              ..._privacy,
+                              'dateOfBirth': v,
+                            },
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _DateField(
-                          label: 'Marriage date',
-                          value: _marriage,
-                          onTap: () => _pickDate(marriage: true),
+                        _DateField(
+                          label: 'Date of birth',
+                          value: _dob,
+                          onTap: () => _pickDate(marriage: false),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
+                    right: _DateField(
+                      label: 'Marriage date',
+                      value: _marriage,
+                      onTap: () => _pickDate(marriage: true),
+                    ),
                   ),
                   const SizedBox(height: 10),
                   _PrivacyFieldHeader(
@@ -1329,20 +1322,22 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen> {
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
-                            child: TextField(
-                              controller: row.a,
-                              decoration:
-                                  const InputDecoration(labelText: 'Course'),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: row.b,
-                              decoration:
-                                  const InputDecoration(labelText: 'School'),
+                            child: ResponsiveFormRow(
+                              left: TextField(
+                                controller: row.a,
+                                decoration: const InputDecoration(
+                                  labelText: 'Course',
+                                ),
+                              ),
+                              right: TextField(
+                                controller: row.b,
+                                decoration: const InputDecoration(
+                                  labelText: 'School',
+                                ),
+                              ),
                             ),
                           ),
                           IconButton(
@@ -1373,20 +1368,22 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen> {
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
-                            child: TextField(
-                              controller: row.a,
-                              decoration:
-                                  const InputDecoration(labelText: 'Title'),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: row.b,
-                              decoration:
-                                  const InputDecoration(labelText: 'Place'),
+                            child: ResponsiveFormRow(
+                              left: TextField(
+                                controller: row.a,
+                                decoration: const InputDecoration(
+                                  labelText: 'Title',
+                                ),
+                              ),
+                              right: TextField(
+                                controller: row.b,
+                                decoration: const InputDecoration(
+                                  labelText: 'Place',
+                                ),
+                              ),
                             ),
                           ),
                           IconButton(

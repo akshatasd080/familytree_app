@@ -11,6 +11,7 @@ import '../../../../core/widgets/responsive.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../family/data/family_api_service.dart';
 import '../../../family/data/models/family_models.dart';
+import '../../../family/domain/family_graph_layout.dart';
 import '../../../family/presentation/providers/family_providers.dart';
 import '../../../settings/presentation/providers/theme_settings_provider.dart';
 
@@ -26,6 +27,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<Map<String, dynamic>> _invites = const [];
   List<Map<String, dynamic>> _notifications = const [];
   List<Map<String, dynamic>> _recentPosts = const [];
+  int _photoCount = 0;
+  int _generationCount = 0;
+  int _upcomingEventCount = 0;
+  String? _inviteBusyId;
   bool _loading = true;
   String? _error;
 
@@ -77,13 +82,73 @@ class _DashboardScreenState extends State<DashboardScreen> {
         } else if (mediaData is List) {
           mediaList = mediaData;
         }
-        _recentPosts = mediaList
+        final mediaMaps = mediaList
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
-            .take(8)
             .toList();
+        _recentPosts = mediaMaps.take(8).toList();
+        final counted = mediaData is Map
+            ? (mediaData['photoCount'] ??
+                mediaData['total'] ??
+                mediaMaps
+                    .where((e) =>
+                        (e['filePath'] ?? e['file_path'] ?? e['url'] ?? '')
+                            .toString()
+                            .isNotEmpty)
+                    .length)
+            : mediaMaps.length;
+        _photoCount = counted is int
+            ? counted
+            : int.tryParse(counted.toString()) ?? mediaMaps.length;
+
+        List<FamilyMember> treeMembers = _members;
+        var treeRels = const <Map<String, dynamic>>[];
+        try {
+          final treeRes = await api.getFamilyTree(
+            familyId,
+            params: {'scope': 'full'},
+          );
+          final treeData = treeRes.data;
+          if (treeData is Map && treeData['members'] is List) {
+            treeMembers = (treeData['members'] as List)
+                .whereType<Map>()
+                .map(
+                  (e) => FamilyMember.fromJson(Map<String, dynamic>.from(e)),
+                )
+                .toList();
+          }
+          if (treeData is Map && treeData['relationships'] is List) {
+            treeRels = (treeData['relationships'] as List)
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList();
+          }
+        } catch (_) {}
+        _generationCount = _countTreeGenerations(treeMembers, treeRels);
+
+        try {
+          final eventsRes = await api.listFamilyEvents(familyId);
+          final eventsData = eventsRes.data;
+          List eventList = const [];
+          if (eventsData is Map && eventsData['events'] is List) {
+            eventList = eventsData['events'] as List;
+          } else if (eventsData is List) {
+            eventList = eventsData;
+          }
+          _upcomingEventCount = _countUpcomingEvents(
+            eventList
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList(),
+          );
+        } catch (_) {
+          _upcomingEventCount = 0;
+        }
       } else {
         _recentPosts = const [];
+        _photoCount = 0;
+        _generationCount = 0;
+        _upcomingEventCount = 0;
       }
 
       final inv = results[0].data;
@@ -215,6 +280,97 @@ class _DashboardScreenState extends State<DashboardScreen> {
       'oldest': livingWithAge.isEmpty ? null : livingWithAge.first,
       'youngest': livingWithAge.isEmpty ? null : livingWithAge.last,
     };
+  }
+
+  int _countTreeGenerations(
+    List<FamilyMember> members,
+    List<Map<String, dynamic>> relationships,
+  ) {
+    if (members.isEmpty) return 0;
+    try {
+      final maps = members
+          .map(
+            (m) => <String, dynamic>{
+              'id': m.id,
+              'name': m.name,
+              'userId': m.userId,
+              'relationship': m.relationship,
+              'avatar': m.avatar,
+              'gender': m.gender,
+              'profileInfo': m.profileInfo,
+            },
+          )
+          .toList();
+      final layout = buildFamilyLayout(maps, relationships, null);
+      final bands = layout.bands.length;
+      if (bands > 0) return bands;
+    } catch (_) {}
+    return 1;
+  }
+
+  bool _isYearlyEvent(Map<String, dynamic> event) {
+    final flag = event['repeatsYearly'] ?? event['repeats_yearly'];
+    return flag == true || flag == 1 || flag == '1' || flag == 'true';
+  }
+
+  DateTime? _nextEventOccurrence(Map<String, dynamic> event, DateTime from) {
+    final raw = (event['eventDate'] ?? event['event_date'] ?? '').toString();
+    final match = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})').firstMatch(raw);
+    if (match == null) return null;
+    final month = int.tryParse(match.group(2) ?? '') ?? 0;
+    final day = int.tryParse(match.group(3) ?? '') ?? 0;
+    if (month < 1 || day < 1) return null;
+    final fromDay = DateTime(from.year, from.month, from.day);
+    if (!_isYearlyEvent(event)) {
+      final year = int.tryParse(match.group(1) ?? '') ?? from.year;
+      final when = DateTime(year, month, day);
+      return !when.isBefore(fromDay) ? when : null;
+    }
+    var year = fromDay.year;
+    for (var attempt = 0; attempt < 8; attempt++) {
+      final when = DateTime(year, month, day);
+      if (!when.isBefore(fromDay)) return when;
+      year += 1;
+    }
+    return null;
+  }
+
+  int _countUpcomingEvents(List<Map<String, dynamic>> events) {
+    final start = DateTime.now();
+    final from = DateTime(start.year, start.month, start.day);
+    var count = 0;
+    for (final event in events) {
+      final when = _nextEventOccurrence(event, from);
+      if (when != null && when.year == from.year) count += 1;
+    }
+    return count;
+  }
+
+  Future<void> _handleInvite(String id, {required bool accept}) async {
+    if (_inviteBusyId != null) return;
+    setState(() => _inviteBusyId = id);
+    try {
+      final api = context.read<FamilyApiService>();
+      if (accept) {
+        await api.acceptInvitation(id);
+      } else {
+        await api.rejectInvitation(id);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(accept ? 'Invitation accepted' : 'Invitation rejected'),
+        ),
+      );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e')),
+      );
+    } finally {
+      if (mounted) setState(() => _inviteBusyId = null);
+    }
   }
 
   int get _unreadNotices =>
@@ -377,20 +533,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               const SizedBox(height: 14),
                               _InvitesCard(
                                 invites: _invites,
-                                onAccept: (id) async {
-                                  await context
-                                      .read<FamilyApiService>()
-                                      .acceptInvitation(id);
-                                  _load();
-                                },
-                                onReject: (id) async {
-                                  await context
-                                      .read<FamilyApiService>()
-                                      .rejectInvitation(id);
-                                  _load();
-                                },
+                                busyId: _inviteBusyId,
+                                onAccept: (id) =>
+                                    _handleInvite(id, accept: true),
+                                onReject: (id) =>
+                                    _handleInvite(id, accept: false),
                               ),
                             ],
+                            const SizedBox(height: 16),
+                            _DashboardStatsRow(
+                              loading: _loading,
+                              members: _members.length,
+                              generations: _generationCount,
+                              photos: _photoCount,
+                              upcomingEvents: _upcomingEventCount,
+                            ),
                             const SizedBox(height: 16),
                             _QuickActionsGrid(
                               onTree: () => context.openShell('/family/tree'),
@@ -1036,16 +1193,144 @@ class _LatestFromFamily extends StatelessWidget {
   }
 }
 
+class _DashboardStatsRow extends StatelessWidget {
+  const _DashboardStatsRow({
+    required this.loading,
+    required this.members,
+    required this.generations,
+    required this.photos,
+    required this.upcomingEvents,
+  });
+
+  final bool loading;
+  final int members;
+  final int generations;
+  final int photos;
+  final int upcomingEvents;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = [
+      (Icons.groups_rounded, members, 'Members', const Color(0xFF059669)),
+      (Icons.account_tree_rounded, generations, 'Generations',
+          const Color(0xFF7C3AED)),
+      (Icons.photo_library_outlined, photos, 'Photos', const Color(0xFF0284C7)),
+      (Icons.event_available_rounded, upcomingEvents, 'Events',
+          const Color(0xFFEA580C)),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 640;
+        final children = [
+          for (final item in items)
+            _StatChip(
+              icon: item.$1,
+              value: loading ? '—' : '${item.$2}',
+              label: item.$3,
+              accent: item.$4,
+            ),
+        ];
+        if (wide) {
+          return Row(
+            children: [
+              for (var i = 0; i < children.length; i++) ...[
+                if (i > 0) const SizedBox(width: 10),
+                Expanded(child: children[i]),
+              ],
+            ],
+          );
+        }
+        return Column(
+          children: [
+            Row(
+              children: [
+                Expanded(child: children[0]),
+                const SizedBox(width: 10),
+                Expanded(child: children[1]),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(child: children[2]),
+                const SizedBox(width: 10),
+                Expanded(child: children[3]),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _StatChip extends StatelessWidget {
+  const _StatChip({
+    required this.icon,
+    required this.value,
+    required this.label,
+    required this.accent,
+  });
+
+  final IconData icon;
+  final String value;
+  final String label;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderSoft),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 18, color: accent),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  value,
+                  style: AppTheme.body(weight: FontWeight.w800, size: 16),
+                ),
+                Text(
+                  label,
+                  style: AppTheme.body(size: 11, color: AppTheme.muted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _InvitesCard extends StatelessWidget {
   const _InvitesCard({
     required this.invites,
     required this.onAccept,
     required this.onReject,
+    this.busyId,
   });
 
   final List<Map<String, dynamic>> invites;
   final Future<void> Function(String id) onAccept;
   final Future<void> Function(String id) onReject;
+  final String? busyId;
 
   @override
   Widget build(BuildContext context) {
@@ -1062,6 +1347,7 @@ class _InvitesCard extends StatelessWidget {
           const SizedBox(height: 8),
           ...invites.map((inv) {
             final id = (inv['id'] ?? '').toString();
+            final busy = busyId == id;
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Container(
@@ -1084,11 +1370,23 @@ class _InvitesCard extends StatelessWidget {
                       spacing: 8,
                       children: [
                         FilledButton(
-                          onPressed: () => onAccept(id),
-                          child: const Text('Accept'),
+                          onPressed: busy || busyId != null
+                              ? null
+                              : () => onAccept(id),
+                          child: busy
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Text('Accept'),
                         ),
                         OutlinedButton(
-                          onPressed: () => onReject(id),
+                          onPressed: busy || busyId != null
+                              ? null
+                              : () => onReject(id),
                           child: const Text('Reject'),
                         ),
                       ],

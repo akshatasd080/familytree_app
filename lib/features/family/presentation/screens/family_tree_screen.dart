@@ -429,6 +429,7 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
               }
             : null,
         onMakeAdmin: _isAdmin ? _toggleAdmin : null,
+        onRemoveFromTree: _isAdmin ? _removeFromTree : null,
         onOpenKin: (kin) {
           // Keep Root suspended across kin hops: pre-reserve depth so this
           // sheet's finally does not remount WebView before the next opens.
@@ -521,6 +522,66 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
       initialTarget: target,
     );
     if (ok) await _load();
+  }
+
+  Future<void> _removeFromTree(FamilyMember person) async {
+    final familyId = context.read<FamilySessionProvider>().familyId;
+    final meId = context.read<AuthProvider>().user?.id;
+    if (!_isAdmin || familyId == null) return;
+    if (person.isOwner ||
+        (meId != null && meId.isNotEmpty && person.userId == meId)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'You cannot remove the family creator or yourself this way.',
+          ),
+        ),
+      );
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove from tree'),
+        content: Text(
+          'Deactivate ${person.name}? They leave the active tree '
+          '(use this for a duplicate father/mother). Only admins can do this. '
+          'They stay in Members as Inactive and can be activated again later.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove from tree'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await context.read<FamilyApiService>().setFamilyMemberStatus(
+            familyId,
+            person.id,
+            false,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${person.name} removed from the active tree'),
+        ),
+      );
+      Navigator.of(context, rootNavigator: true).maybePop();
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e')),
+      );
+    }
   }
 
   Future<void> _toggleAdmin(FamilyMember person) async {

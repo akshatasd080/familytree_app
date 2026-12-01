@@ -27,11 +27,20 @@ class _LoginScreenState extends State<LoginScreen> {
   final _checkPhone = TextEditingController();
   final _checkEmail = TextEditingController();
   final _familyQuery = TextEditingController();
+  final _scrollController = ScrollController();
+  final _familySearchKey = GlobalKey();
+  final _familySearchFocus = FocusNode();
   bool _obscure = true;
   bool _signingIn = false;
   bool _lookupLoading = false;
+  bool _familySearchLoading = false;
+  bool _familySearchHighlight = false;
+  bool _familySearchAttempted = false;
   Map<String, dynamic>? _lookupResult;
   List<Map<String, dynamic>> _familyResults = [];
+  String? _joinPrefillName;
+  String? _joinPrefillEmail;
+  String? _joinPrefillPhone;
   String? _error;
   String? _inactiveCode;
   bool _inactive = false;
@@ -43,7 +52,49 @@ class _LoginScreenState extends State<LoginScreen> {
     _checkPhone.dispose();
     _checkEmail.dispose();
     _familyQuery.dispose();
+    _scrollController.dispose();
+    _familySearchFocus.dispose();
     super.dispose();
+  }
+
+  Future<void> _focusJoinSearch() async {
+    final lookup = _lookupResult;
+    final email = (lookup?['email'] ?? '').toString().trim();
+    final phone = (lookup?['phone'] ?? _checkPhone.text).toString().trim();
+    final synthetic = email.endsWith('@phone.familytree.local');
+    setState(() {
+      _tab = 0;
+      _familySearchHighlight = true;
+      _joinPrefillPhone = phone.isNotEmpty
+          ? phone.replaceAll(RegExp(r'\D'), '')
+          : null;
+      if (!synthetic && email.isNotEmpty) {
+        _joinPrefillEmail = email;
+      } else if (_checkEmail.text.trim().isNotEmpty) {
+        _joinPrefillEmail = _checkEmail.text.trim().toLowerCase();
+      }
+      _joinPrefillName = (lookup?['name'] ?? lookup?['fullName'] ?? '')
+          .toString()
+          .trim();
+      if (_joinPrefillName != null && _joinPrefillName!.isEmpty) {
+        _joinPrefillName = null;
+      }
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    if (!mounted) return;
+    final ctx = _familySearchKey.currentContext;
+    if (ctx != null) {
+      await Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOut,
+        alignment: 0.1,
+      );
+    }
+    if (!mounted) return;
+    _familySearchFocus.requestFocus();
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (mounted) setState(() => _familySearchHighlight = false);
   }
 
   Future<void> _signIn() async {
@@ -109,6 +160,11 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _searchFamilies() async {
     final q = _familyQuery.text.trim();
     if (q.isEmpty) return;
+    setState(() {
+      _familySearchLoading = true;
+      _familySearchAttempted = true;
+      _error = null;
+    });
     try {
       final res = await context.read<FamilyApiService>().searchFamilies(q);
       final data = res.data;
@@ -124,15 +180,31 @@ class _LoginScreenState extends State<LoginScreen> {
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
       });
+    } on ApiException catch (e) {
+      setState(() {
+        _error = e.message;
+        _familyResults = const [];
+      });
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() {
+        _error = e.toString();
+        _familyResults = const [];
+      });
+    } finally {
+      if (mounted) setState(() => _familySearchLoading = false);
     }
   }
 
   Future<void> _joinFamily(Map<String, dynamic> family) async {
-    final name = TextEditingController();
-    final email = TextEditingController();
-    final phone = TextEditingController();
+    final prefillDigits =
+        (_joinPrefillPhone ?? '').replaceAll(RegExp(r'\D'), '');
+    final name = TextEditingController(text: _joinPrefillName ?? '');
+    final email = TextEditingController(text: _joinPrefillEmail ?? '');
+    final phone = TextEditingController(
+      text: prefillDigits.length > 10
+          ? prefillDigits.substring(0, 10)
+          : prefillDigits,
+    );
     final message = TextEditingController();
     String? photoPath;
     int? photoBytes;
@@ -232,6 +304,12 @@ class _LoginScreenState extends State<LoginScreen> {
                   setLocal(
                     () => localError = 'Enter a valid 10-digit mobile number',
                   );
+                  return;
+                }
+                final emailVal = email.text.trim();
+                if (emailVal.isNotEmpty &&
+                    !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(emailVal)) {
+                  setLocal(() => localError = 'Enter a valid email address');
                   return;
                 }
                 Navigator.pop(ctx, true);
@@ -402,6 +480,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: SizedBox(
                       width: maxW,
                       child: ListView(
+                        controller: _scrollController,
                         padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
                         children: [
                           AspectRatio(
@@ -845,16 +924,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton(
-                      onPressed: () {
-                        // Prefill find search or open join via family search section
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Search a family below and tap Join to request access',
-                            ),
-                          ),
-                        );
-                      },
+                      onPressed: _focusJoinSearch,
                       child: const Text('Request to join'),
                     ),
                   ),
@@ -865,42 +935,99 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
       ],
       const SizedBox(height: 22),
-      Text('Search families to join',
-          style: AppTheme.body(weight: FontWeight.w700)),
-      const SizedBox(height: 8),
-      Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _familyQuery,
-              decoration: const InputDecoration(hintText: 'Family name'),
+      KeyedSubtree(
+        key: _familySearchKey,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: _familySearchHighlight
+                ? AppTheme.forest.withValues(alpha: 0.08)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: _familySearchHighlight
+                  ? AppTheme.forest
+                  : Colors.transparent,
             ),
           ),
-          const SizedBox(width: 8),
-          IconButton.filled(
-            style: IconButton.styleFrom(backgroundColor: AppTheme.forest),
-            onPressed: _searchFamilies,
-            icon: const Icon(Icons.search, color: Colors.black),
-          ),
-        ],
-      ),
-      ..._familyResults.map(
-        (f) => Card(
-          margin: const EdgeInsets.only(top: 8),
-          child: ListTile(
-            title: Text(f['name']?.toString() ?? 'Family',
-                style: AppTheme.body(weight: FontWeight.w700)),
-            subtitle: Text(f['hometown']?.toString() ?? ''),
-            trailing: TextButton(
-              onPressed: () => _joinFamily(f),
-              child: Text(
-                'Join',
-                style: AppTheme.body(
-                  weight: FontWeight.w700,
-                  color: AppTheme.forest,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Search families to join',
+                style: AppTheme.body(weight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _familyQuery,
+                      focusNode: _familySearchFocus,
+                      decoration:
+                          const InputDecoration(hintText: 'Family name'),
+                      onSubmitted: (_) => _searchFamilies(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    style:
+                        IconButton.styleFrom(backgroundColor: AppTheme.forest),
+                    onPressed:
+                        _familySearchLoading ? null : _searchFamilies,
+                    icon: _familySearchLoading
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.search, color: Colors.black),
+                  ),
+                ],
+              ),
+              if (_familySearchLoading)
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Center(
+                    child: SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                )
+              else if (_familySearchAttempted && _familyResults.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    'No families found. Try another name.',
+                    style: AppTheme.body(size: 12, color: AppTheme.muted),
+                  ),
+                ),
+              ..._familyResults.map(
+                (f) => Card(
+                  margin: const EdgeInsets.only(top: 8),
+                  child: ListTile(
+                    title: Text(
+                      f['name']?.toString() ?? 'Family',
+                      style: AppTheme.body(weight: FontWeight.w700),
+                    ),
+                    subtitle: Text(f['hometown']?.toString() ?? ''),
+                    trailing: TextButton(
+                      onPressed: () => _joinFamily(f),
+                      child: Text(
+                        'Join',
+                        style: AppTheme.body(
+                          weight: FontWeight.w700,
+                          color: AppTheme.forest,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),

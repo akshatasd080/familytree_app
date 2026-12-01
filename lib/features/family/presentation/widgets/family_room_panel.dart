@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../core/widgets/speech_to_text_button.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import 'family_chat_live.dart';
@@ -712,6 +713,16 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
           padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
           child: Row(
             children: [
+              SpeechToTextButton(
+                onResult: (text) {
+                  final cur = _draft.text.trim();
+                  _draft.text = cur.isEmpty ? text : '$cur $text';
+                  _draft.selection = TextSelection.collapsed(
+                    offset: _draft.text.length,
+                  );
+                  setState(() {});
+                },
+              ),
               Expanded(
                 child: TextField(
                   controller: _draft,

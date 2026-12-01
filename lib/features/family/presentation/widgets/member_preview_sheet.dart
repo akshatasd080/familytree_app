@@ -324,25 +324,27 @@ class _MemberPreviewSheet extends StatelessWidget {
                               child: const Text('Close'),
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFF0284C7),
+                          if (isAdmin || isSelf) ...[
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0284C7),
+                                ),
+                                onPressed: () async {
+                                  Navigator.pop(context);
+                                  final updated = await showMemberEditSheet(
+                                    context: context,
+                                    member: member,
+                                    familyId: familyId,
+                                  );
+                                  if (updated != null) await onChanged();
+                                },
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                                label: const Text('Edit'),
                               ),
-                              onPressed: () async {
-                                Navigator.pop(context);
-                                final updated = await showMemberEditSheet(
-                                  context: context,
-                                  member: member,
-                                  familyId: familyId,
-                                );
-                                if (updated != null) await onChanged();
-                              },
-                              icon: const Icon(Icons.edit_outlined, size: 18),
-                              label: const Text('Edit'),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                       if (isAdmin && !member.isOwner) ...[

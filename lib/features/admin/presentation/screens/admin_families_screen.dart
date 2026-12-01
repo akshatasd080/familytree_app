@@ -66,10 +66,11 @@ class _AdminFamiliesScreenState extends State<AdminFamiliesScreen> {
       subtitle: 'Super admin family control',
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
+          : ResponsiveBody(
+              child: RefreshIndicator(
               onRefresh: _load,
               child: ListView(
-                padding: context.pagePadding,
+                padding: EdgeInsets.zero,
                 children: [
                   if (_error != null)
                     Padding(
@@ -112,6 +113,7 @@ class _AdminFamiliesScreenState extends State<AdminFamiliesScreen> {
                 ],
               ),
             ),
+          ),
     );
   }
 }

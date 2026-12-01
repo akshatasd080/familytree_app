@@ -96,7 +96,9 @@ GoRouter createRouter(AuthProvider auth) {
           ),
           GoRoute(
             path: '/family/chat',
-            builder: (_, __) => const FamilyChatHubScreen(),
+            builder: (_, state) => FamilyChatHubScreen(
+              initialPeerUserId: state.uri.queryParameters['peer'],
+            ),
           ),
           GoRoute(
             path: '/family/profile',
@@ -156,5 +158,13 @@ extension ShellNavX on BuildContext {
       return;
     }
     router.go(path);
+  }
+
+  void openChat({String? peerUserId}) {
+    if (peerUserId != null && peerUserId.isNotEmpty) {
+      go('/family/chat?peer=${Uri.encodeComponent(peerUserId)}');
+    } else {
+      openShell('/family/chat');
+    }
   }
 }

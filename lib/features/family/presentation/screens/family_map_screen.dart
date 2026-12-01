@@ -2,7 +2,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
@@ -10,6 +9,7 @@ import '../../../../app/router.dart';
 import '../../../../app/theme.dart';
 import '../../../../core/utils/media_url.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
+import '../../../../core/widgets/responsive.dart';
 import '../../data/family_api_service.dart';
 import '../../data/geocode_service.dart';
 import '../../data/models/family_models.dart';
@@ -262,9 +262,9 @@ class _FamilyMapScreenState extends State<FamilyMapScreen> {
                     ),
                   ),
                 Expanded(
-                  flex: 58,
-                  child: Stack(
-                    children: [
+                  child: ResponsiveSplit(
+                    primary: Stack(
+                      children: [
                       FlutterMap(
                         mapController: _mapController,
                         options: MapOptions(
@@ -425,10 +425,7 @@ class _FamilyMapScreenState extends State<FamilyMapScreen> {
                         ),
                     ],
                   ),
-                ),
-                Expanded(
-                  flex: 42,
-                  child: Material(
+                  secondary: Material(
                     color: AppTheme.card,
                     elevation: 8,
                     child: Column(
@@ -668,6 +665,7 @@ class _FamilyMapScreenState extends State<FamilyMapScreen> {
                         ),
                       ],
                     ),
+                  ),
                   ),
                 ),
               ],

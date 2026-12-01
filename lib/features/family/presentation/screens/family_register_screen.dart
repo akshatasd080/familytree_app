@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/utils/phone_utils.dart';
+import '../../../../core/utils/validators.dart';
+import '../../../../core/widgets/responsive.dart';
 import '../../data/family_api_service.dart';
 
 class FamilyRegisterScreen extends StatefulWidget {
@@ -62,6 +64,20 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
       _contactError = null;
       _loading = true;
     });
+    if (_name.text.trim().isEmpty) {
+      setState(() {
+        _error = 'Enter your name';
+        _loading = false;
+      });
+      return;
+    }
+    if (_familyName.text.trim().isEmpty) {
+      setState(() {
+        _error = 'Enter a family name';
+        _loading = false;
+      });
+      return;
+    }
     if (_gender == null) {
       setState(() {
         _error = 'Choose Male, Female, or Other';
@@ -76,12 +92,15 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
       });
       return;
     }
-    if (_contactMethod == 'email' && _email.text.trim().isEmpty) {
-      setState(() {
-        _contactError = 'Enter your email';
-        _loading = false;
-      });
-      return;
+    if (_contactMethod == 'email') {
+      final emailErr = Validators.email(_email.text, required: true);
+      if (emailErr != null) {
+        setState(() {
+          _contactError = emailErr;
+          _loading = false;
+        });
+        return;
+      }
     }
     try {
       final payload = {
@@ -151,8 +170,8 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
           onPressed: () => context.go('/'),
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: ResponsiveBody(
+        child: ListView(
         children: [
           TextField(
             controller: _name,
@@ -242,6 +261,7 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
                 : const Text('Send OTP'),
           ),
         ],
+        ),
       ),
     );
   }

@@ -302,7 +302,7 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen> {
                       ),
                       onPressed: () {
                         Navigator.pop(ctx);
-                        context.openShell('/family/chat');
+                        context.openChat(peerUserId: peerId);
                       },
                       icon: const Icon(Icons.chat_bubble_outline),
                       label: const Text('Message'),
@@ -729,6 +729,16 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen> {
     final familyId = context.read<FamilySessionProvider>().familyId;
     if (familyId == null) return;
     final id = (item['id'] ?? '').toString();
+    final myUserId = context.read<AuthProvider>().user?.id;
+    final isFamilyAdmin = context.read<FamilySessionProvider>().current?.isAdmin ==
+            true ||
+        context.read<FamilySessionProvider>().current?.isCreator == true;
+    final authorUserId = _authorUserId(item);
+    final canDelete = isFamilyAdmin ||
+        (myUserId != null &&
+            myUserId.isNotEmpty &&
+            authorUserId != null &&
+            authorUserId == myUserId);
     final commentCtrl = TextEditingController();
     await showModalBottomSheet<void>(
       context: context,
@@ -842,26 +852,27 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen> {
                                   ),
                                 ),
                                 const Spacer(),
-                                IconButton(
-                                  onPressed: () async {
-                                    try {
-                                      await context
-                                          .read<FamilyApiService>()
-                                          .deleteFamilyMedia(familyId, id);
-                                      if (ctx.mounted) Navigator.pop(ctx);
-                                      _load();
-                                    } catch (e) {
-                                      if (!ctx.mounted) return;
-                                      ScaffoldMessenger.of(ctx).showSnackBar(
-                                        SnackBar(content: Text('$e')),
-                                      );
-                                    }
-                                  },
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    color: Colors.redAccent,
+                                if (canDelete)
+                                  IconButton(
+                                    onPressed: () async {
+                                      try {
+                                        await context
+                                            .read<FamilyApiService>()
+                                            .deleteFamilyMedia(familyId, id);
+                                        if (ctx.mounted) Navigator.pop(ctx);
+                                        _load();
+                                      } catch (e) {
+                                        if (!ctx.mounted) return;
+                                        ScaffoldMessenger.of(ctx).showSnackBar(
+                                          SnackBar(content: Text('$e')),
+                                        );
+                                      }
+                                    },
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      color: Colors.redAccent,
+                                    ),
                                   ),
-                                ),
                               ],
                             ),
                             Text(
@@ -1479,9 +1490,13 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen> {
               ? Center(child: Text(_error!))
               : familyId == null
                   ? const Center(child: Text('No family'))
-                  : RefreshIndicator(
-                      onRefresh: _load,
-                      child: _buildFeed(),
+                  : ResponsiveBody(
+                      maxWidth: context.isWide ? 720 : context.contentMaxWidth,
+                      padding: EdgeInsets.zero,
+                      child: RefreshIndicator(
+                        onRefresh: _load,
+                        child: _buildFeed(),
+                      ),
                     ),
     );
   }

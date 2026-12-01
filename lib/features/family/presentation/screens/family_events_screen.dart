@@ -480,10 +480,11 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen> {
           : null,
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
+          : ResponsiveBody(
+              child: RefreshIndicator(
               onRefresh: _load,
               child: ListView(
-                padding: context.pagePadding,
+                padding: EdgeInsets.zero,
                 children: [
                   if (_error != null)
                     Text(_error!, style: const TextStyle(color: Colors.red)),
@@ -735,6 +736,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen> {
                 ],
               ),
             ),
+          ),
     );
   }
 }

@@ -103,7 +103,10 @@ class _AppShellState extends State<AppShell> {
             : _AppDrawer(
                 familyName: family.current?.name ?? 'Family Tree',
                 userName: auth.user?.name ?? '',
-                showAdminFamilies: auth.hasPermission('family.read'),
+                showFamilyAdmin: family.current?.isAdmin == true ||
+                    family.current?.isCreator == true,
+                showAdminFamilies: auth.hasPermission('family.read') ||
+                    (auth.user?.isSuperAdmin ?? false),
                 messagesUnread: noticesUnread.unreadCount,
                 chatUnread: chatUnread.unreadCount,
                 onLogout: () async {
@@ -122,7 +125,10 @@ class _AppShellState extends State<AppShell> {
                   child: _AppDrawer(
                     familyName: family.current?.name ?? 'Family Tree',
                     userName: auth.user?.name ?? '',
-                    showAdminFamilies: auth.hasPermission('family.read'),
+                    showFamilyAdmin: family.current?.isAdmin == true ||
+                        family.current?.isCreator == true,
+                    showAdminFamilies: auth.hasPermission('family.read') ||
+                        (auth.user?.isSuperAdmin ?? false),
                     messagesUnread: noticesUnread.unreadCount,
                     chatUnread: chatUnread.unreadCount,
                     permanent: true,
@@ -159,6 +165,7 @@ class _AppDrawer extends StatelessWidget {
     required this.userName,
     required this.showAdminFamilies,
     required this.onLogout,
+    this.showFamilyAdmin = false,
     this.messagesUnread = 0,
     this.chatUnread = 0,
     this.permanent = false,
@@ -167,6 +174,7 @@ class _AppDrawer extends StatelessWidget {
   final String familyName;
   final String userName;
   final bool showAdminFamilies;
+  final bool showFamilyAdmin;
   final VoidCallback onLogout;
   final int messagesUnread;
   final int chatUnread;
@@ -248,20 +256,21 @@ class _AppDrawer extends StatelessWidget {
               ),
               _item(
                 context,
-                Icons.chat_bubble_outline_rounded,
-                'imp-Messages',
+                Icons.campaign_rounded,
+                'Important Messages',
                 '/family/messages',
                 badge: messagesUnread,
               ),
               _item(context, Icons.person_rounded, 'Profile', '/family/profile'),
               _item(context, Icons.map_rounded, 'Map', '/family/map'),
               _item(context, Icons.event_rounded, 'Events', '/family/events'),
-              _item(
-                context,
-                Icons.admin_panel_settings_rounded,
-                'Family Admin',
-                '/family/admin',
-              ),
+              if (showFamilyAdmin)
+                _item(
+                  context,
+                  Icons.admin_panel_settings_rounded,
+                  'Family Admin',
+                  '/family/admin',
+                ),
               _item(
                 context,
                 Icons.privacy_tip_rounded,

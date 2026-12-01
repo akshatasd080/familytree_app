@@ -28,6 +28,7 @@ Future<void> showTreeMemberProfileSheet({
   VoidCallback? onShowTheirTree,
   VoidCallback? onChat,
   Future<void> Function(FamilyMember member)? onMakeAdmin,
+  Future<void> Function(FamilyMember member)? onRemoveFromTree,
   ValueChanged<FamilyMember>? onOpenKin,
   String? treeRole,
   bool fullScreen = false,
@@ -44,6 +45,7 @@ Future<void> showTreeMemberProfileSheet({
         onShowTheirTree: onShowTheirTree,
         onChat: onChat,
         onMakeAdmin: onMakeAdmin,
+        onRemoveFromTree: onRemoveFromTree,
         onOpenKin: onOpenKin,
         treeRole: treeRole,
         fullScreen: fullScreen,
@@ -97,6 +99,7 @@ class _TreeMemberProfileSheet extends StatefulWidget {
     this.onShowTheirTree,
     this.onChat,
     this.onMakeAdmin,
+    this.onRemoveFromTree,
     this.onOpenKin,
     this.treeRole,
     this.fullScreen = false,
@@ -113,6 +116,7 @@ class _TreeMemberProfileSheet extends StatefulWidget {
   final VoidCallback? onShowTheirTree;
   final VoidCallback? onChat;
   final Future<void> Function(FamilyMember member)? onMakeAdmin;
+  final Future<void> Function(FamilyMember member)? onRemoveFromTree;
   final ValueChanged<FamilyMember>? onOpenKin;
   final String? treeRole;
   final bool fullScreen;
@@ -265,6 +269,197 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
     });
   }
 
+  List<Map<String, dynamic>> get _treeLinks {
+    final id = _member.id;
+    final byId = {for (final m in widget.members) m.id: m};
+    final byPair = <String, Map<String, dynamic>>{};
+    for (final edge in widget.relationships) {
+      final edgeId = (edge['id'] ?? '').toString();
+      if (edgeId.isEmpty) continue;
+      final source = (edge['source'] ?? edge['from'] ?? '').toString();
+      final target = (edge['target'] ?? edge['to'] ?? '').toString();
+      if (source != id && target != id) continue;
+      final otherId = source == id ? target : source;
+      final pairKey = source.compareTo(target) < 0
+          ? '$source|$target'
+          : '$target|$source';
+      final existing = byPair[pairKey];
+      if (existing == null || source == id) {
+        byPair[pairKey] = {
+          'edge': edge,
+          'edgeId': edgeId,
+          'type': (edge['type'] ?? edge['relationshipType'] ?? 'related')
+              .toString()
+              .toLowerCase(),
+          'otherName': byId[otherId]?.name ?? 'Family member',
+          'otherId': otherId,
+          'fromSelf': source == id,
+        };
+      }
+    }
+    final links = byPair.values.toList()
+      ..sort((a, b) {
+        final t = (a['type'] as String).compareTo(b['type'] as String);
+        if (t != 0) return t;
+        return (a['otherName'] as String)
+            .compareTo(b['otherName'] as String);
+      });
+    return links;
+  }
+
+  Future<void> _confirmUnlink(Map<String, dynamic> link) async {
+    final edgeId = (link['edgeId'] ?? '').toString();
+    if (edgeId.isEmpty || !widget.isAdmin) return;
+    final type = (link['type'] ?? 'relation').toString().replaceAll('_', ' ');
+    final otherName = (link['otherName'] ?? 'this person').toString();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Unlink relationship'),
+        content: Text(
+          'Unlink $type with $otherName? Only admins can unlink.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Unlink'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await context
+          .read<FamilyApiService>()
+          .deleteFamilyRelationship(widget.familyId, edgeId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Relationship unlinked')),
+      );
+      Navigator.pop(context);
+      await widget.onChanged();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e')),
+      );
+    }
+  }
+
+  Future<void> _openTreeLinks() async {
+    final links = _treeLinks;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: AppTheme.canvas,
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Tree links', style: AppTheme.display(size: 20)),
+                const SizedBox(height: 4),
+                Text(
+                  'Links for ${_member.name}. Only admins can unlink.',
+                  style: AppTheme.body(size: 12, color: AppTheme.muted),
+                ),
+                const SizedBox(height: 12),
+                if (links.isEmpty)
+                  Text(
+                    'No tree links left for this person.',
+                    style: AppTheme.body(size: 13, color: AppTheme.muted),
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: links.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (_, i) {
+                        final link = links[i];
+                        final type =
+                            (link['type'] as String).replaceAll('_', ' ');
+                        final other = link['otherName'] as String;
+                        final fromSelf = link['fromSelf'] == true;
+                        return Container(
+                          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppTheme.borderSoft),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text.rich(
+                                  TextSpan(
+                                    style: AppTheme.body(size: 13),
+                                    children: fromSelf
+                                        ? [
+                                            TextSpan(
+                                              text: type,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                            const TextSpan(text: ' of '),
+                                            TextSpan(
+                                              text: other,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ]
+                                        : [
+                                            TextSpan(
+                                              text: other,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            const TextSpan(text: ' is their '),
+                                            TextSpan(
+                                              text: type,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ],
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  _confirmUnlink(link);
+                                },
+                                child: const Text(
+                                  'Unlink',
+                                  style: TextStyle(color: Colors.redAccent),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _openEditDetails() async {
     if (!(widget.isAdmin || _isMe)) return;
     final updated = await showMemberEditSheet(
@@ -349,6 +544,11 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
         _member.hasLoginAccount &&
         !_member.isOwner &&
         !_isMe;
+    final canRemove = widget.isAdmin &&
+        widget.onRemoveFromTree != null &&
+        !_member.isOwner &&
+        !_isMe;
+    final treeLinks = _treeLinks;
     final canChat = widget.onChat != null &&
         _member.hasLoginAccount &&
         !_isMe &&
@@ -508,7 +708,11 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                           ),
                         ],
                       ),
-                      if (widget.isAdmin || _isMe || canAdmin) ...[
+                      if (widget.isAdmin ||
+                          _isMe ||
+                          canAdmin ||
+                          canRemove ||
+                          (widget.isAdmin && treeLinks.isNotEmpty)) ...[
                         const SizedBox(height: 12),
                         Wrap(
                           spacing: 8,
@@ -557,6 +761,49 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                                       : const Color(0xFF7DD3FC),
                                 ),
                                 onPressed: _toggleAdmin,
+                              ),
+                            if (canRemove)
+                              ActionChip(
+                                avatar: const Icon(
+                                  Icons.person_remove_outlined,
+                                  size: 16,
+                                  color: Color(0xFFBE123C),
+                                ),
+                                label: Text(
+                                  'Remove from tree',
+                                  style: AppTheme.body(
+                                    size: 11,
+                                    weight: FontWeight.w700,
+                                    color: const Color(0xFFBE123C),
+                                  ),
+                                ),
+                                backgroundColor: const Color(0xFFFFF1F2),
+                                side: const BorderSide(
+                                  color: Color(0xFFFECDD3),
+                                ),
+                                onPressed: () async {
+                                  final fn = widget.onRemoveFromTree;
+                                  if (fn == null) return;
+                                  await fn(_member);
+                                },
+                              ),
+                            if (widget.isAdmin && treeLinks.isNotEmpty)
+                              ActionChip(
+                                avatar: Icon(
+                                  Icons.link_rounded,
+                                  size: 16,
+                                  color: AppTheme.forest,
+                                ),
+                                label: Text(
+                                  'Tree links (${treeLinks.length})',
+                                  style: AppTheme.body(
+                                    size: 11,
+                                    weight: FontWeight.w700,
+                                  ),
+                                ),
+                                backgroundColor: Colors.white,
+                                side: BorderSide(color: AppTheme.borderSoft),
+                                onPressed: _openTreeLinks,
                               ),
                           ],
                         ),
