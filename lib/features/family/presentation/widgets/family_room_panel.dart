@@ -13,11 +13,13 @@ class FamilyRoomPanel extends StatefulWidget {
     required this.familyId,
     this.members = const [],
     this.myUserId,
+    this.onRoomOpenChanged,
   });
 
   final String familyId;
   final List<FamilyMember> members;
   final String? myUserId;
+  final ValueChanged<bool>? onRoomOpenChanged;
 
   @override
   State<FamilyRoomPanel> createState() => FamilyRoomPanelState();
@@ -107,7 +109,18 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
     }
   }
 
+  void _notifyRoomOpen(bool open) {
+    final cb = widget.onRoomOpenChanged;
+    if (cb == null) return;
+    // Defer parent setState so we never notify during build/dispose.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      cb(open);
+    });
+  }
+
   void closeRoom() {
+    if (!mounted) return;
     setState(() {
       _openRoom = null;
       _roomMembers = const [];
@@ -116,14 +129,17 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
       _invitePick = const [];
     });
     _live?.roomId = null;
+    _notifyRoomOpen(false);
   }
 
   Future<void> openRoom(String roomId) async {
+    if (!mounted) return;
     setState(() {
       _roomLoading = true;
       _openRoom = {'id': roomId, 'name': 'Room'};
       _invitePick = const [];
     });
+    _notifyRoomOpen(true);
     _live?.roomId = roomId;
     try {
       final res = await context
@@ -206,101 +222,56 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
       )
       .toList();
 
-  Future<void> _createRoom() async {
-    final nameCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    var picked = <String>{};
-    final ok = await showModalBottomSheet<bool>(
+  /// Web-parity create-room sheet (name + description + invitees).
+  Future<void> createRoom() async {
+    if (!mounted) return;
+    if (_openRoom != null) closeRoom();
+
+    final payload = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
       backgroundColor: AppTheme.canvas,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => Padding(
-          padding: EdgeInsets.only(
-            left: 16,
-            right: 16,
-            bottom: MediaQuery.viewInsetsOf(ctx).bottom + 16,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Create room', style: AppTheme.display(size: 20)),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Room name'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: descCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Description (optional)',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Invite members',
-                  style: AppTheme.body(weight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
-                ..._accountMembers.map(
-                  (m) => CheckboxListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    value: picked.contains(m.userId),
-                    title: Text(m.name),
-                    subtitle: Text(m.relationship ?? ''),
-                    onChanged: (v) {
-                      setLocal(() {
-                        final next = {...picked};
-                        if (v == true) {
-                          next.add(m.userId!);
-                        } else {
-                          next.remove(m.userId);
-                        }
-                        picked = next;
-                      });
-                    },
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppTheme.accentPink,
-                    ),
-                    onPressed: () => Navigator.pop(ctx, true),
-                    child: const Text('Create'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      builder: (ctx) => _CreateRoomSheet(members: _accountMembers),
     );
-    if (ok != true || !mounted) return;
-    if (nameCtrl.text.trim().isEmpty) return;
+    if (!mounted || payload == null) return;
+
+    final name = (payload['name'] ?? '').toString().trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Room name is required.')),
+      );
+      return;
+    }
+
     try {
       final res = await context.read<FamilyApiService>().createFamilyRoom(
             widget.familyId,
             {
-              'name': nameCtrl.text.trim(),
-              'description': descCtrl.text.trim(),
-              'userIds': picked.toList(),
+              'name': name,
+              'description': (payload['description'] ?? '').toString().trim(),
+              'userIds': payload['userIds'] is List
+                  ? List<String>.from(
+                      (payload['userIds'] as List).map((e) => e.toString()),
+                    )
+                  : const <String>[],
             },
           );
+      if (!mounted) return;
       await loadRooms();
-      final roomId = res.data is Map
-          ? (res.data['room'] is Map
-              ? res.data['room']['id']?.toString()
-              : res.data['id']?.toString())
-          : null;
-      if (roomId != null) openRoom(roomId);
+      if (!mounted) return;
+      final data = res.data;
+      String? roomId;
+      if (data is Map) {
+        if (data['room'] is Map) {
+          roomId = data['room']['id']?.toString();
+        }
+        roomId ??= data['id']?.toString();
+      }
+      if (roomId != null && roomId.isNotEmpty) {
+        await openRoom(roomId);
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -309,7 +280,9 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not create room: $e')),
+      );
     }
   }
 
@@ -465,29 +438,67 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
       return const Center(child: CircularProgressIndicator());
     }
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 88),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Rooms',
-                style: AppTheme.body(weight: FontWeight.w800),
+        Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+          decoration: BoxDecoration(
+            color: AppTheme.card,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppTheme.borderSoft),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Rooms',
+                  style: AppTheme.body(
+                    size: 15,
+                    weight: FontWeight.w800,
+                  ),
+                ),
               ),
-            ),
-            FilledButton.tonal(
-              onPressed: _createRoom,
-              child: const Text('Create'),
-            ),
-          ],
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppTheme.accentPink,
+                  foregroundColor: Colors.white,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  minimumSize: const Size(0, 34),
+                ),
+                onPressed: createRoom,
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Create'),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         if (_invites.isEmpty && _rooms.isEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 24),
-            child: Text(
-              'Create a room, name it, and add family. Only people you add can see it, and they join after they accept.',
-              style: AppTheme.body(size: 12, color: AppTheme.muted),
+            padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
+            child: Column(
+              children: [
+                Text(
+                  'Create a room, name it, and add family. Only people you add can see it, and they join after they accept.',
+                  textAlign: TextAlign.center,
+                  style: AppTheme.body(size: 12, color: AppTheme.muted),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTheme.accentPink,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(44),
+                    ),
+                    onPressed: createRoom,
+                    icon: const Icon(Icons.add_home_outlined),
+                    label: const Text('Create room'),
+                  ),
+                ),
+              ],
             ),
           ),
         ..._invites.map((invite) {
@@ -731,6 +742,159 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Owns its text controllers so dispose is safe when the sheet closes/back.
+class _CreateRoomSheet extends StatefulWidget {
+  const _CreateRoomSheet({required this.members});
+
+  final List<FamilyMember> members;
+
+  @override
+  State<_CreateRoomSheet> createState() => _CreateRoomSheetState();
+}
+
+class _CreateRoomSheetState extends State<_CreateRoomSheet> {
+  late final TextEditingController _name;
+  late final TextEditingController _description;
+  final Set<String> _picked = <String>{};
+  bool _nameError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = TextEditingController();
+    _description = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      setState(() => _nameError = true);
+      return;
+    }
+    Navigator.of(context).pop(<String, dynamic>{
+      'name': name,
+      'description': _description.text.trim(),
+      'userIds': _picked.toList(),
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Create a room',
+                    style: AppTheme.display(size: 20),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close, size: 20),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _name,
+              textInputAction: TextInputAction.next,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: 'Room name',
+                hintText: 'Room name',
+                errorText: _nameError ? 'Room name is required' : null,
+              ),
+              onChanged: (_) {
+                if (_nameError) setState(() => _nameError = false);
+              },
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _description,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'What is this room for?',
+                hintText: 'Description (optional)',
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Add family — they join after they accept',
+              style: AppTheme.body(
+                size: 12,
+                weight: FontWeight.w700,
+                color: AppTheme.muted,
+              ),
+            ),
+            const SizedBox(height: 6),
+            if (widget.members.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'No other family accounts to add yet. You can still create the room.',
+                  style: AppTheme.body(size: 12, color: AppTheme.muted),
+                ),
+              )
+            else
+              ...widget.members.map(
+                (m) {
+                  final id = m.userId!;
+                  return CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: _picked.contains(id),
+                    title: Text(m.name),
+                    subtitle: Text(m.relationship ?? ''),
+                    onChanged: (v) {
+                      setState(() {
+                        if (v == true) {
+                          _picked.add(id);
+                        } else {
+                          _picked.remove(id);
+                        }
+                      });
+                    },
+                  );
+                },
+              ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppTheme.accentPink,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(44),
+                ),
+                onPressed: _submit,
+                child: const Text('Create room'),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

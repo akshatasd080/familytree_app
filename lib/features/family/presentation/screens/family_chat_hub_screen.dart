@@ -23,9 +23,11 @@ class _FamilyChatHubScreenState extends State<FamilyChatHubScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
   final _chatKey = GlobalKey<FamilyChatPanelState>();
+  final _roomKey = GlobalKey<FamilyRoomPanelState>();
   List<FamilyMember> _members = const [];
   bool _loading = true;
   bool _inThread = false;
+  bool _inRoom = false;
   String? _error;
 
   @override
@@ -75,11 +77,29 @@ class _FamilyChatHubScreenState extends State<FamilyChatHubScreen>
           .map((e) => FamilyMember.fromJson(Map<String, dynamic>.from(e)))
           .toList();
       _chatKey.currentState?.loadConversations();
+      _roomKey.currentState?.loadRooms();
     } catch (e) {
       _error = e.toString();
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _createRoom() async {
+    if (_tabs.index != 1) {
+      _tabs.animateTo(1);
+      // Wait for Rooms tab to settle before opening the sheet.
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    }
+    if (!mounted) return;
+    final panel = _roomKey.currentState;
+    if (panel == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Rooms tab is still loading. Try again.')),
+      );
+      return;
+    }
+    await panel.createRoom();
   }
 
   Future<void> _startNewChat() async {
@@ -355,9 +375,14 @@ class _FamilyChatHubScreenState extends State<FamilyChatHubScreen>
                                         setState(() => _inThread = open),
                                   ),
                                   FamilyRoomPanel(
+                                    key: _roomKey,
                                     familyId: familyId,
                                     members: _members,
                                     myUserId: myUserId,
+                                    onRoomOpenChanged: (open) {
+                                      if (!mounted || _inRoom == open) return;
+                                      setState(() => _inRoom = open);
+                                    },
                                   ),
                                 ],
                               ),
@@ -367,19 +392,26 @@ class _FamilyChatHubScreenState extends State<FamilyChatHubScreen>
           if (!_loading &&
               _error == null &&
               familyId != null &&
-              _tabs.index == 0 &&
-              !_inThread)
+              ((_tabs.index == 0 && !_inThread) ||
+                  (_tabs.index == 1 && !_inRoom)))
             Positioned(
               right: 18,
               bottom: 18 + MediaQuery.paddingOf(context).bottom,
-              child: FloatingActionButton(
+              child: FloatingActionButton.extended(
                 heroTag: 'chat-hub-fab',
-                tooltip: 'New chat',
-                onPressed: _startNewChat,
-                backgroundColor: AppTheme.forest,
+                tooltip: _tabs.index == 0 ? 'New chat' : 'Create room',
+                onPressed: _tabs.index == 0 ? _startNewChat : _createRoom,
+                backgroundColor: _tabs.index == 0
+                    ? AppTheme.forest
+                    : AppTheme.accentPink,
                 foregroundColor: Colors.white,
                 elevation: 5,
-                child: const Icon(Icons.add_comment_rounded),
+                icon: Icon(
+                  _tabs.index == 0
+                      ? Icons.add_comment_rounded
+                      : Icons.add_home_outlined,
+                ),
+                label: Text(_tabs.index == 0 ? 'New chat' : 'Create room'),
               ),
             ),
         ],
