@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/widgets/responsive.dart';
 import '../../../auth/data/models/auth_models.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/family_api_service.dart';
@@ -233,8 +234,9 @@ class _FamilyVerifyOtpScreenState extends State<FamilyVerifyOtpScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Verify OTP')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: ResponsiveBody(
+        child: ListView(
+        padding: const EdgeInsets.fromLTRB(0, 16, 0, 16),
         children: [
           Text('Enter the OTP sent to $contact'),
           const SizedBox(height: 12),
@@ -319,6 +321,7 @@ class _FamilyVerifyOtpScreenState extends State<FamilyVerifyOtpScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

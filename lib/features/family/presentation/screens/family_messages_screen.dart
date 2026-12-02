@@ -6,8 +6,11 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/utils/media_url.dart';
+import '../../../../core/utils/upload_limits.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
+import '../../../../core/widgets/responsive.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../providers/family_providers.dart';
@@ -19,7 +22,8 @@ class FamilyMessagesScreen extends StatefulWidget {
   State<FamilyMessagesScreen> createState() => _FamilyMessagesScreenState();
 }
 
-class _FamilyMessagesScreenState extends State<FamilyMessagesScreen> {
+class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
+    with FamilyIdReloadMixin {
   List<FamilySummary> _families = const [];
   String? _familyId;
   List<Map<String, dynamic>> _notices = const [];
@@ -39,11 +43,15 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      startWatchingFamilyId(_bootstrap);
+      _bootstrap();
+    });
   }
 
   @override
   void dispose() {
+    stopWatchingFamilyId();
     _composeBody.dispose();
     super.dispose();
   }
@@ -77,8 +85,8 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen> {
         }
       }
       if (!mounted) return;
-      final selected = _familyId ??
-          session.familyId ??
+      final selected = session.familyId ??
+          _familyId ??
           (families.isNotEmpty ? families.first.id : null);
       setState(() {
         _families = families;
@@ -223,14 +231,14 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen> {
       maxWidth: 1920,
     );
     if (file == null) return;
-    final lower = file.path.toLowerCase();
-    final okType = lower.endsWith('.png') ||
-        lower.endsWith('.jpg') ||
-        lower.endsWith('.jpeg') ||
-        lower.endsWith('.webp') ||
-        lower.endsWith('.gif');
-    if (!okType) {
-      setState(() => _composeError = 'Use PNG, JPG, WEBP, or GIF only.');
+    try {
+      await assertUploadFile(
+        file.path,
+        maxBytes: kMaxNoticeBytes,
+        allowedExt: kImageUploadExts,
+      );
+    } catch (e) {
+      setState(() => _composeError = e.toString());
       return;
     }
     setState(() {
@@ -672,7 +680,7 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen> {
             icon: Icon(Icons.close, color: AppTheme.ink),
           ),
         ],
-        body: _buildComposeBody(),
+        body: ResponsiveBody(child: _buildComposeBody()),
       );
     }
 
@@ -692,7 +700,7 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen> {
             icon: Icon(Icons.add_circle_outline, color: AppTheme.forest),
           ),
       ],
-      body: _buildListBody(selectedFamily),
+      body: ResponsiveBody(child: _buildListBody(selectedFamily)),
     );
   }
 }

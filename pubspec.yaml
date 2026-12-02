@@ -37,6 +37,7 @@ dependencies:
   webview_flutter: ^4.13.0
   webview_flutter_android: ^4.10.0
   speech_to_text: ^7.3.0
+  image: ^4.5.4
 
 dev_dependencies:
   flutter_test:

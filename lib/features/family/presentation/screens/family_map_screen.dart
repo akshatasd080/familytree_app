@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../app/router.dart';
 import '../../../../app/theme.dart';
+import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/utils/media_url.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
 import '../../../../core/widgets/responsive.dart';
@@ -48,7 +49,8 @@ class FamilyMapScreen extends StatefulWidget {
   State<FamilyMapScreen> createState() => _FamilyMapScreenState();
 }
 
-class _FamilyMapScreenState extends State<FamilyMapScreen> {
+class _FamilyMapScreenState extends State<FamilyMapScreen>
+    with FamilyIdReloadMixin {
   final _mapController = MapController();
   final _search = TextEditingController();
   final _geocoder = GeocodeService();
@@ -65,11 +67,15 @@ class _FamilyMapScreenState extends State<FamilyMapScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      startWatchingFamilyId(_load);
+      _load();
+    });
   }
 
   @override
   void dispose() {
+    stopWatchingFamilyId();
     _search.dispose();
     _mapController.dispose();
     super.dispose();
@@ -178,6 +184,13 @@ class _FamilyMapScreenState extends State<FamilyMapScreen> {
     });
   }
 
+  void _mapStillLoadingSnack() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Map is still loading')),
+    );
+  }
+
   void _fitAll() {
     if (_pins.isEmpty) return;
     try {
@@ -191,14 +204,18 @@ class _FamilyMapScreenState extends State<FamilyMapScreen> {
       _mapController.fitCamera(
         CameraFit.bounds(bounds: bounds, padding: const EdgeInsets.all(48)),
       );
-    } catch (_) {}
+    } catch (_) {
+      _mapStillLoadingSnack();
+    }
   }
 
   void _focusPin(_MapPin pin) {
     setState(() => _activeId = pin.member.id);
     try {
       _mapController.move(pin.point, 12);
-    } catch (_) {}
+    } catch (_) {
+      _mapStillLoadingSnack();
+    }
   }
 
   @override

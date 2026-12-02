@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../app/router.dart';
 import '../../../../app/theme.dart';
+import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/utils/media_url.dart';
 import '../../../../core/widgets/ft_widgets.dart';
 import '../../../../core/widgets/responsive.dart';
@@ -22,7 +23,8 @@ class DashboardScreen extends StatefulWidget {
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen> {
+class _DashboardScreenState extends State<DashboardScreen>
+    with FamilyIdReloadMixin {
   List<FamilyMember> _members = const [];
   List<Map<String, dynamic>> _invites = const [];
   List<Map<String, dynamic>> _notifications = const [];
@@ -37,7 +39,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      startWatchingFamilyId(_load);
+      _load();
+    });
+  }
+
+  @override
+  void dispose() {
+    stopWatchingFamilyId();
+    super.dispose();
   }
 
   String _norm(String? rel) =>
@@ -474,7 +485,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         children: [
                           IconButton(
                             tooltip: 'Notifications',
-                            onPressed: () => context.push('/family/activity'),
+                            onPressed: () async {
+                              await context.push('/family/activity');
+                              if (mounted) await _load();
+                            },
                             icon: Icon(
                               Icons.notifications_outlined,
                               color: AppTheme.ink,

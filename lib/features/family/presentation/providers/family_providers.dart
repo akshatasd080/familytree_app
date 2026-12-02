@@ -118,15 +118,28 @@ class FamilyChatUnreadProvider extends ChangeNotifier {
         final totals = await Future.wait(
           list.map((family) async {
             try {
-              final res = await _api.listFamilyChatConversations(family.id);
-              final data = res.data;
-              final conversations = data is Map && data['conversations'] is List
-                  ? data['conversations'] as List
-                  : const [];
+              final results = await Future.wait([
+                _api.listFamilyChatConversations(family.id),
+                _api.listFamilyRooms(family.id),
+              ]);
               var sum = 0;
+              final chatData = results[0].data;
+              final conversations =
+                  chatData is Map && chatData['conversations'] is List
+                      ? chatData['conversations'] as List
+                      : const [];
               for (final c in conversations) {
                 if (c is! Map) continue;
                 final u = c['unread'];
+                sum += u is int ? u : int.tryParse('$u') ?? 0;
+              }
+              final roomData = results[1].data;
+              final rooms = roomData is Map && roomData['rooms'] is List
+                  ? roomData['rooms'] as List
+                  : const [];
+              for (final r in rooms) {
+                if (r is! Map) continue;
+                final u = r['unread'] ?? r['unreadCount'];
                 sum += u is int ? u : int.tryParse('$u') ?? 0;
               }
               return sum;

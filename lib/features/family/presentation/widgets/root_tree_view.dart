@@ -110,7 +110,8 @@ class RootTreeViewState extends State<RootTreeView> {
         'catch(e){}}};',
       );
 
-      final controller = WebViewController()
+      final controller = WebViewController();
+      controller
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
         ..setBackgroundColor(const Color(0xFF060B12))
         ..addJavaScriptChannel(
@@ -126,6 +127,15 @@ class RootTreeViewState extends State<RootTreeView> {
                 _pageLoaded = true;
                 _ready = true;
               });
+              try {
+                await controller.runJavaScript('''
+(function(){
+  if(!window.THREE){
+    try{window.parent.postMessage({type:'parivaar-engine-error',message:'Root view needs network for 3D engine'},'*');}catch(e){}
+  }
+})();
+''');
+              } catch (_) {}
               await _pushForest();
             },
           ),
@@ -161,12 +171,25 @@ class RootTreeViewState extends State<RootTreeView> {
           setState(() {
             _ready = true;
             _pageLoaded = true;
+            _loadError = null;
           });
         } else {
           _ready = true;
           _pageLoaded = true;
         }
         _pushForest();
+        return;
+      }
+      if (type == 'parivaar-engine-error') {
+        if (mounted) {
+          setState(() {
+            _loadError = 'Root view needs network for 3D engine';
+            _ready = false;
+          });
+        } else {
+          _loadError = 'Root view needs network for 3D engine';
+          _ready = false;
+        }
         return;
       }
       if (type == 'parivaar-cleared') {

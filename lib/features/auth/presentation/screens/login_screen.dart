@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -44,6 +46,31 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _error;
   String? _inactiveCode;
   bool _inactive = false;
+  bool _inactiveFromRouteApplied = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _applyInactiveFlag());
+  }
+
+  void _applyInactiveFlag() {
+    if (!mounted || _inactiveFromRouteApplied) return;
+    _inactiveFromRouteApplied = true;
+    final flag = GoRouterState.of(context).uri.queryParameters['flag'];
+    final authCode = context.read<AuthProvider>().lastInactiveCode;
+    final code = flag == 'member-inactive'
+        ? 'MEMBER_INACTIVE'
+        : flag == 'family-inactive'
+            ? 'FAMILY_INACTIVE'
+            : authCode;
+    if (code == 'FAMILY_INACTIVE' || code == 'MEMBER_INACTIVE') {
+      setState(() {
+        _inactive = true;
+        _inactiveCode = code;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -198,139 +225,35 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _joinFamily(Map<String, dynamic> family) async {
     final prefillDigits =
         (_joinPrefillPhone ?? '').replaceAll(RegExp(r'\D'), '');
-    final name = TextEditingController(text: _joinPrefillName ?? '');
-    final email = TextEditingController(text: _joinPrefillEmail ?? '');
-    final phone = TextEditingController(
-      text: prefillDigits.length > 10
-          ? prefillDigits.substring(0, 10)
-          : prefillDigits,
-    );
-    final message = TextEditingController();
-    String? photoPath;
-    int? photoBytes;
-    String? localError;
-
-    final ok = await showDialog<bool>(
+    final result = await showModalBottomSheet<Map<String, String?>>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text('Join ${family['name'] ?? 'family'}'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: name,
-                  decoration: const InputDecoration(labelText: 'Your name *'),
-                ),
-                TextField(
-                  controller: email,
-                  decoration: const InputDecoration(labelText: 'Email'),
-                  keyboardType: TextInputType.emailAddress,
-                ),
-                TextField(
-                  controller: phone,
-                  decoration: const InputDecoration(
-                    labelText: 'Mobile *',
-                    hintText: '10-digit Indian mobile',
-                    prefixText: '+91 ',
-                  ),
-                  keyboardType: TextInputType.phone,
-                  onChanged: (v) {
-                    final digits = v.replaceAll(RegExp(r'\D'), '');
-                    final clipped = digits.length > 10
-                        ? digits.substring(0, 10)
-                        : digits;
-                    if (clipped != v) {
-                      phone.value = TextEditingValue(
-                        text: clipped,
-                        selection:
-                            TextSelection.collapsed(offset: clipped.length),
-                      );
-                    }
-                  },
-                ),
-                TextField(
-                  controller: message,
-                  decoration: const InputDecoration(labelText: 'Message'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final file = await ImagePicker()
-                        .pickImage(source: ImageSource.gallery);
-                    if (file == null) return;
-                    final len = await file.length();
-                    if (len > 2 * 1024 * 1024) {
-                      setLocal(() {
-                        localError = 'Photo must be 2MB or less';
-                        photoPath = null;
-                        photoBytes = null;
-                      });
-                      return;
-                    }
-                    setLocal(() {
-                      photoPath = file.path;
-                      photoBytes = len;
-                      localError = null;
-                    });
-                  },
-                  icon: const Icon(Icons.photo),
-                  label: Text(
-                    photoPath == null
-                        ? 'Add photo (max 2MB)'
-                        : 'Photo selected${photoBytes != null ? ' (${(photoBytes! / 1024).round()} KB)' : ''}',
-                  ),
-                ),
-                if (localError != null) ...[
-                  const SizedBox(height: 8),
-                  Text(localError!, style: const TextStyle(color: Colors.red)),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (name.text.trim().isEmpty) {
-                  setLocal(() => localError = 'Name is required');
-                  return;
-                }
-                if (!isValidIndianMobile(phone.text)) {
-                  setLocal(
-                    () => localError = 'Enter a valid 10-digit mobile number',
-                  );
-                  return;
-                }
-                final emailVal = email.text.trim();
-                if (emailVal.isNotEmpty &&
-                    !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(emailVal)) {
-                  setLocal(() => localError = 'Enter a valid email address');
-                  return;
-                }
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Send request'),
-            ),
-          ],
-        ),
+      isScrollControlled: true,
+      backgroundColor: AppTheme.canvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => _JoinFamilySheet(
+        family: family,
+        initialName: _joinPrefillName ?? '',
+        initialEmail: _joinPrefillEmail ?? '',
+        initialPhone: prefillDigits.length > 10
+            ? prefillDigits.substring(0, 10)
+            : prefillDigits,
       ),
     );
-    if (ok != true || !mounted) return;
+    if (result == null || !mounted) return;
+    final phoneDigits = (result['phone'] ?? '').replaceAll(RegExp(r'\D'), '');
+    final emailVal = (result['email'] ?? '').trim();
     try {
       await context.read<FamilyApiService>().createFamilyJoinRequest(
         fields: {
           'familyId': family['id'],
-          'name': name.text.trim(),
-          'email': email.text.trim(),
-          'phone': phone.text.replaceAll(RegExp(r'\D'), ''),
-          'message': message.text.trim(),
+          'name': (result['name'] ?? '').trim(),
+          'email': emailVal,
+          'phone': phoneDigits,
+          'message': (result['message'] ?? '').trim(),
         },
-        photoPath: photoPath,
+        photoPath: result['photoPath'],
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -346,9 +269,8 @@ class _LoginScreenState extends State<LoginScreen> {
           ).hasMatch(msg);
       if (already) {
         setState(() {
-          _email.text = isValidIndianMobile(phone.text)
-              ? phone.text.replaceAll(RegExp(r'\D'), '')
-              : email.text.trim();
+          _email.text =
+              isValidIndianMobile(phoneDigits) ? phoneDigits : emailVal;
           _tab = 1;
           _error = msg.isNotEmpty
               ? msg
@@ -1047,6 +969,429 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
       ),
     ];
+  }
+}
+
+Widget _requiredLabel(String text) {
+  return Text.rich(
+    TextSpan(
+      style: AppTheme.body(size: 12, weight: FontWeight.w700),
+      children: [
+        TextSpan(text: text),
+        const TextSpan(
+          text: ' *',
+          style: TextStyle(
+            color: Color(0xFFE11D48),
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+Widget _optionalLabel(String text) {
+  return Text.rich(
+    TextSpan(
+      style: AppTheme.body(size: 12, weight: FontWeight.w700),
+      children: [
+        TextSpan(text: text),
+        TextSpan(
+          text: ' (optional)',
+          style: AppTheme.body(size: 12, color: AppTheme.muted),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Join-family request sheet — spaced fields, mobile validation, photo preview.
+class _JoinFamilySheet extends StatefulWidget {
+  const _JoinFamilySheet({
+    required this.family,
+    required this.initialName,
+    required this.initialEmail,
+    required this.initialPhone,
+  });
+
+  final Map<String, dynamic> family;
+  final String initialName;
+  final String initialEmail;
+  final String initialPhone;
+
+  @override
+  State<_JoinFamilySheet> createState() => _JoinFamilySheetState();
+}
+
+class _JoinFamilySheetState extends State<_JoinFamilySheet> {
+  late final TextEditingController _name;
+  late final TextEditingController _email;
+  late final TextEditingController _phone;
+  late final TextEditingController _message;
+  String? _photoPath;
+  int? _photoBytes;
+  String? _nameError;
+  String? _phoneError;
+  String? _emailError;
+  String? _photoError;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = TextEditingController(text: widget.initialName);
+    _email = TextEditingController(text: widget.initialEmail);
+    _phone = TextEditingController(text: widget.initialPhone);
+    _message = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _email.dispose();
+    _phone.dispose();
+    _message.dispose();
+    super.dispose();
+  }
+
+  void _onPhoneChanged(String v) {
+    final digits = v.replaceAll(RegExp(r'\D'), '');
+    final clipped = digits.length > 10 ? digits.substring(0, 10) : digits;
+    if (clipped != v) {
+      _phone.value = TextEditingValue(
+        text: clipped,
+        selection: TextSelection.collapsed(offset: clipped.length),
+      );
+    }
+    setState(() {
+      if (clipped.isEmpty) {
+        _phoneError = null;
+      } else if (clipped.length < 10) {
+        _phoneError = 'Enter all 10 digits';
+      } else if (!isValidIndianMobile(clipped)) {
+        _phoneError = 'Mobile must start with 6, 7, 8, or 9';
+      } else {
+        _phoneError = null;
+      }
+    });
+  }
+
+  Future<void> _pickPhoto() async {
+    final file = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (file == null) return;
+    final len = await file.length();
+    if (len > 2 * 1024 * 1024) {
+      setState(() {
+        _photoError = 'Photo must be 2MB or less';
+        _photoPath = null;
+        _photoBytes = null;
+      });
+      return;
+    }
+    setState(() {
+      _photoPath = file.path;
+      _photoBytes = len;
+      _photoError = null;
+    });
+  }
+
+  void _clearPhoto() {
+    setState(() {
+      _photoPath = null;
+      _photoBytes = null;
+      _photoError = null;
+    });
+  }
+
+  bool _validate() {
+    String? nameError;
+    String? phoneError;
+    String? emailError;
+
+    if (_name.text.trim().isEmpty) {
+      nameError = 'Full name is required';
+    }
+    if (!isValidIndianMobile(_phone.text)) {
+      phoneError = 'Enter a valid 10-digit mobile (starts with 6–9)';
+    }
+    final emailVal = _email.text.trim();
+    if (emailVal.isNotEmpty &&
+        !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(emailVal)) {
+      emailError = 'Enter a valid email address';
+    }
+
+    setState(() {
+      _nameError = nameError;
+      _phoneError = phoneError;
+      _emailError = emailError;
+    });
+    return nameError == null && phoneError == null && emailError == null;
+  }
+
+  void _submit() {
+    if (!_validate()) return;
+    Navigator.pop(context, <String, String?>{
+      'name': _name.text.trim(),
+      'email': _email.text.trim(),
+      'phone': _phone.text.replaceAll(RegExp(r'\D'), ''),
+      'message': _message.text.trim(),
+      'photoPath': _photoPath,
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final familyName = widget.family['name']?.toString() ?? 'family';
+    final adminName = widget.family['adminName']?.toString();
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 10, 16, 16 + bottomInset),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.border,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Join $familyName',
+                style: AppTheme.display(size: 22),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                adminName != null && adminName.isNotEmpty
+                    ? 'Admin: $adminName · they will approve your request'
+                    : 'Family admin will approve your request',
+                style: AppTheme.body(size: 12, color: AppTheme.muted),
+              ),
+              const SizedBox(height: 18),
+              _requiredLabel('Your full name'),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _name,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  hintText: 'As you want to appear',
+                  errorText: _nameError,
+                ),
+                onChanged: (_) {
+                  if (_nameError != null) setState(() => _nameError = null);
+                },
+              ),
+              const SizedBox(height: 14),
+              _requiredLabel('Mobile number'),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _phone,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.next,
+                maxLength: 10,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(10),
+                ],
+                decoration: InputDecoration(
+                  hintText: '10-digit mobile',
+                  prefixText: '+91 ',
+                  counterText: '',
+                  errorText: _phoneError,
+                  helperText: 'Indian mobile · 10 digits starting with 6–9',
+                  helperMaxLines: 2,
+                ),
+                onChanged: _onPhoneChanged,
+              ),
+              const SizedBox(height: 14),
+              _optionalLabel('Email'),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  hintText: 'you@email.com',
+                  errorText: _emailError,
+                ),
+                onChanged: (_) {
+                  if (_emailError != null) setState(() => _emailError = null);
+                },
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Your photo',
+                style: AppTheme.body(size: 12, weight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppTheme.softFill,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppTheme.border),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: _pickPhoto,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Ink(
+                          width: 72,
+                          height: 72,
+                          decoration: BoxDecoration(
+                            color: AppTheme.card,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: AppTheme.border,
+                              style: BorderStyle.solid,
+                            ),
+                          ),
+                          child: _photoPath != null
+                              ? ClipRRect(
+                                  borderRadius: BorderRadius.circular(11),
+                                  child: Image.file(
+                                    File(_photoPath!),
+                                    fit: BoxFit.cover,
+                                    width: 72,
+                                    height: 72,
+                                    errorBuilder: (_, __, ___) => Icon(
+                                      Icons.broken_image_outlined,
+                                      color: AppTheme.muted,
+                                    ),
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.add_a_photo_outlined,
+                                  color: AppTheme.muted,
+                                ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _photoPath == null
+                                ? 'Tap to add a clear face photo'
+                                : 'Photo ready${_photoBytes != null ? ' · ${(_photoBytes! / 1024).round()} KB' : ''}',
+                            style: AppTheme.body(
+                              size: 12,
+                              weight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'PNG/JPG, max 2MB. Helps the admin recognize you.',
+                            style: AppTheme.body(
+                              size: 11,
+                              color: AppTheme.muted,
+                            ),
+                          ),
+                          if (_photoPath != null) ...[
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                TextButton(
+                                  onPressed: _pickPhoto,
+                                  style: TextButton.styleFrom(
+                                    padding: EdgeInsets.zero,
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: Text(
+                                    'Change',
+                                    style: AppTheme.body(
+                                      size: 12,
+                                      weight: FontWeight.w700,
+                                      color: AppTheme.forest,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                TextButton(
+                                  onPressed: _clearPhoto,
+                                  style: TextButton.styleFrom(
+                                    padding: EdgeInsets.zero,
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: Text(
+                                    'Remove',
+                                    style: AppTheme.body(
+                                      size: 12,
+                                      weight: FontWeight.w700,
+                                      color: const Color(0xFFE11D48),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_photoError != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  _photoError!,
+                  style: AppTheme.body(
+                    size: 12,
+                    color: const Color(0xFFE11D48),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              _optionalLabel('Message to admin'),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _message,
+                maxLines: 2,
+                textInputAction: TextInputAction.done,
+                decoration: const InputDecoration(
+                  hintText: 'Who you are / how you know this family',
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton(
+                      onPressed: _submit,
+                      child: const Text('Send join request'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

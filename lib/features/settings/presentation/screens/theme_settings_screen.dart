@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../app/theme.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
+import '../../../../core/widgets/responsive.dart';
 import '../providers/theme_settings_provider.dart';
 
 class ThemeSettingsScreen extends StatelessWidget {
@@ -16,8 +17,9 @@ class ThemeSettingsScreen extends StatelessWidget {
     return FtBrandedPage(
       title: 'Settings',
       subtitle: 'Look & feel of your family app',
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      body: ResponsiveBody(
+        child: ListView(
+        padding: const EdgeInsets.fromLTRB(0, 12, 0, 28),
         children: [
           _SettingsCard(
             accent: accent,
@@ -95,6 +97,7 @@ class ThemeSettingsScreen extends StatelessWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }

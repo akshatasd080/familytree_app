@@ -7,7 +7,9 @@ import 'package:provider/provider.dart';
 
 import '../../../../app/router.dart';
 import '../../../../app/theme.dart';
+import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/utils/media_url.dart';
+import '../../../../core/utils/upload_limits.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
 import '../../../../core/widgets/ft_widgets.dart';
 import '../../../../core/widgets/responsive.dart';
@@ -23,7 +25,8 @@ class FamilyMediaScreen extends StatefulWidget {
   State<FamilyMediaScreen> createState() => _FamilyMediaScreenState();
 }
 
-class _FamilyMediaScreenState extends State<FamilyMediaScreen> {
+class _FamilyMediaScreenState extends State<FamilyMediaScreen>
+    with FamilyIdReloadMixin {
   final _peopleQuery = TextEditingController();
   List<Map<String, dynamic>> _media = const [];
   List<FamilyMember> _members = const [];
@@ -34,11 +37,15 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      startWatchingFamilyId(_load);
+      _load();
+    });
   }
 
   @override
   void dispose() {
+    stopWatchingFamilyId();
     _peopleQuery.dispose();
     super.dispose();
   }
@@ -713,6 +720,13 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen> {
         [text, feelingPhrase].where((e) => e.isNotEmpty).join('\n');
     if (path == null && finalCaption.isEmpty) return;
     try {
+      if (path != null) {
+        await assertUploadFile(
+          path!,
+          maxBytes: kMaxMediaBytes,
+          allowedExt: kImageUploadExts,
+        );
+      }
       await context.read<FamilyApiService>().uploadFamilyMedia(
             familyId,
             filePath: path,
@@ -831,7 +845,12 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen> {
                                         item['likedByMe'] = liked;
                                         item['likeCount'] = likes;
                                       });
-                                    } catch (_) {}
+                                    } catch (e) {
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('$e')),
+                                      );
+                                    }
                                   },
                                   icon: Icon(
                                     liked

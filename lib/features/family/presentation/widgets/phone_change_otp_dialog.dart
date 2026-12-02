@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -51,6 +53,8 @@ class _PhoneChangeOtpDialogState extends State<_PhoneChangeOtpDialog> {
   bool _sending = false;
   bool _verifying = false;
   bool _sent = false;
+  int _waitSeconds = 0;
+  Timer? _waitTimer;
   String? _error;
   String? _info;
 
@@ -62,8 +66,26 @@ class _PhoneChangeOtpDialogState extends State<_PhoneChangeOtpDialog> {
 
   @override
   void dispose() {
+    _waitTimer?.cancel();
     _otp.dispose();
     super.dispose();
+  }
+
+  void _startWait(int seconds) {
+    _waitTimer?.cancel();
+    setState(() => _waitSeconds = seconds);
+    _waitTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (_waitSeconds <= 1) {
+        t.cancel();
+        setState(() => _waitSeconds = 0);
+      } else {
+        setState(() => _waitSeconds -= 1);
+      }
+    });
   }
 
   String _msg(Object e) {
@@ -84,6 +106,7 @@ class _PhoneChangeOtpDialogState extends State<_PhoneChangeOtpDialog> {
         _sent = true;
         _info = 'OTP sent to +91 ${widget.phone}';
       });
+      _startWait(60);
     } catch (e) {
       if (!mounted) return;
       Navigator.pop(context, false);
@@ -96,6 +119,7 @@ class _PhoneChangeOtpDialogState extends State<_PhoneChangeOtpDialog> {
   }
 
   Future<void> _resend() async {
+    if (_waitSeconds > 0 || _sending) return;
     setState(() {
       _sending = true;
       _error = null;
@@ -107,6 +131,7 @@ class _PhoneChangeOtpDialogState extends State<_PhoneChangeOtpDialog> {
         _sent = true;
         _info = 'OTP resent to +91 ${widget.phone}';
       });
+      _startWait(60);
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = _msg(e));
@@ -190,9 +215,14 @@ class _PhoneChangeOtpDialogState extends State<_PhoneChangeOtpDialog> {
                 onSubmitted: (_) => _verify(),
               ),
               TextButton(
-                onPressed: _sending ? null : _resend,
+                onPressed:
+                    _sending || _waitSeconds > 0 ? null : _resend,
                 child: Text(
-                  _sending ? 'Sending…' : 'Resend OTP',
+                  _sending
+                      ? 'Sending…'
+                      : _waitSeconds > 0
+                          ? 'Resend OTP in ${_waitSeconds}s'
+                          : 'Resend OTP',
                   style: AppTheme.body(
                     size: 12,
                     weight: FontWeight.w700,

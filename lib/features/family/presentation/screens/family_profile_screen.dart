@@ -6,7 +6,10 @@ import 'package:provider/provider.dart';
 
 import '../../../../app/router.dart';
 import '../../../../app/theme.dart';
+import '../../../../core/mixins/family_id_reload_mixin.dart';
+import '../../../../core/utils/date_only.dart';
 import '../../../../core/utils/media_url.dart';
+import '../../../../core/utils/upload_limits.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
 import '../../../../core/widgets/responsive.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
@@ -35,7 +38,8 @@ class FamilyProfileScreen extends StatefulWidget {
   State<FamilyProfileScreen> createState() => _FamilyProfileScreenState();
 }
 
-class _FamilyProfileScreenState extends State<FamilyProfileScreen> {
+class _FamilyProfileScreenState extends State<FamilyProfileScreen>
+    with FamilyIdReloadMixin {
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _phone = TextEditingController();
@@ -62,11 +66,15 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      startWatchingFamilyId(_load);
+      _load();
+    });
   }
 
   @override
   void dispose() {
+    stopWatchingFamilyId();
     _name.dispose();
     _email.dispose();
     _phone.dispose();
@@ -324,18 +332,11 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen> {
     }
   }
 
-  String? _dateOnly(dynamic raw) {
-    if (raw == null) return null;
-    final s = raw.toString();
-    if (s.isEmpty) return null;
-    final dt = DateTime.tryParse(s);
-    if (dt == null) return s.length >= 10 ? s.substring(0, 10) : s;
-    return DateFormat('yyyy-MM-dd').format(dt);
-  }
+  String? _dateOnly(dynamic raw) => formatDateOnly(raw);
 
   Future<void> _pickDate({required bool marriage}) async {
     final now = DateTime.now();
-    final initial = DateTime.tryParse(marriage ? (_marriage ?? '') : (_dob ?? '')) ??
+    final initial = parseDateOnly(marriage ? (_marriage ?? '') : (_dob ?? '')) ??
         DateTime(now.year - 25);
     final picked = await showDatePicker(
       context: context,
@@ -591,6 +592,11 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen> {
     );
     if (file == null) return;
     try {
+      await assertUploadFile(
+        file.path,
+        maxBytes: kMaxAvatarBytes,
+        allowedExt: kImageUploadExts,
+      );
       await context.read<FamilyApiService>().uploadMyFamilyAvatar(file.path);
       _load();
     } catch (e) {

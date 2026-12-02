@@ -102,9 +102,14 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
-    } catch (_) {
+    } catch (e) {
       _rooms = const [];
       _invites = const [];
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not load rooms: $e')),
+        );
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }

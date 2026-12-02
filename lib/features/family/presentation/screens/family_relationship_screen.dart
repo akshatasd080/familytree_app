@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/utils/media_url.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
 import '../../../../core/widgets/responsive.dart';
@@ -19,7 +20,8 @@ class FamilyRelationshipScreen extends StatefulWidget {
       _FamilyRelationshipScreenState();
 }
 
-class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen> {
+class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
+    with FamilyIdReloadMixin {
   List<FamilyMember> _members = const [];
   List<Map<String, dynamic>> _relationships = const [];
   bool _loading = true;
@@ -32,7 +34,16 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      startWatchingFamilyId(_load);
+      _load();
+    });
+  }
+
+  @override
+  void dispose() {
+    stopWatchingFamilyId();
+    super.dispose();
   }
 
   Future<void> _load() async {

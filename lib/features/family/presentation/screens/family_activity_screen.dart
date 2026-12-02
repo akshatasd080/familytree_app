@@ -4,8 +4,10 @@ import 'package:provider/provider.dart';
 
 import '../../../../app/router.dart';
 import '../../../../app/theme.dart';
+import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/utils/media_url.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
+import '../../../../core/widgets/responsive.dart';
 import '../../data/family_api_service.dart';
 import '../providers/family_providers.dart';
 
@@ -40,7 +42,8 @@ class FamilyActivityScreen extends StatefulWidget {
   State<FamilyActivityScreen> createState() => _FamilyActivityScreenState();
 }
 
-class _FamilyActivityScreenState extends State<FamilyActivityScreen> {
+class _FamilyActivityScreenState extends State<FamilyActivityScreen>
+    with FamilyIdReloadMixin {
   List<_ActivityItem> _items = const [];
   bool _loading = true;
   String? _error;
@@ -48,7 +51,16 @@ class _FamilyActivityScreenState extends State<FamilyActivityScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      startWatchingFamilyId(_load);
+      _load();
+    });
+  }
+
+  @override
+  void dispose() {
+    stopWatchingFamilyId();
+    super.dispose();
   }
 
   DateTime? _parseDate(dynamic raw) {
@@ -224,6 +236,32 @@ class _FamilyActivityScreenState extends State<FamilyActivityScreen> {
     }
   }
 
+  void _navigateFromNotification(Map<String, dynamic>? raw) {
+    final type = (raw?['type'] ?? raw?['notificationType'] ?? '')
+        .toString()
+        .toUpperCase();
+    final meta = raw?['meta'] is Map
+        ? Map<String, dynamic>.from(raw!['meta'] as Map)
+        : raw?['data'] is Map
+            ? Map<String, dynamic>.from(raw!['data'] as Map)
+            : <String, dynamic>{};
+    final path = (meta['path'] ?? meta['url'] ?? '').toString().trim();
+
+    if (type.contains('ROOM') || type == 'FAMILY_ROOM_INVITE') {
+      context.openShell('/family/chat');
+      return;
+    }
+    if (type.contains('JOIN') || type == 'FAMILY_JOIN_REQUEST') {
+      context.openShell('/family/members');
+      return;
+    }
+    if (path.startsWith('/')) {
+      context.openShell(path);
+      return;
+    }
+    context.openShell('/dashboard');
+  }
+
   Future<void> _onTap(_ActivityItem item) async {
     switch (item.kind) {
       case _ActivityKind.notification:
@@ -253,8 +291,15 @@ class _FamilyActivityScreenState extends State<FamilyActivityScreen> {
                   .toList();
             });
             context.read<FamilyNoticesUnreadProvider>().refresh();
-          } catch (_) {}
+          } catch (e) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Could not mark as read: $e')),
+            );
+          }
         }
+        if (!mounted) return;
+        _navigateFromNotification(item.raw);
         break;
       case _ActivityKind.notice:
         if (!mounted) return;
@@ -319,46 +364,48 @@ class _FamilyActivityScreenState extends State<FamilyActivityScreen> {
           icon: Icon(Icons.refresh_rounded, color: AppTheme.ink),
         ),
       ],
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: _error != null
-                  ? ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.all(24),
-                      children: [
-                        Text(
-                          _error!,
-                          style: AppTheme.body(color: Colors.red, size: 13),
-                        ),
-                      ],
-                    )
-                  : _items.isEmpty
-                      ? ListView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          children: [
-                            SizedBox(
-                              height: MediaQuery.sizeOf(context).height * 0.45,
-                              child: Center(
-                                child: Text(
-                                  'No activity yet',
-                                  style: AppTheme.body(
-                                    size: 14,
-                                    color: AppTheme.muted,
+      body: ResponsiveBody(
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : RefreshIndicator(
+                onRefresh: _load,
+                child: _error != null
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.all(24),
+                        children: [
+                          Text(
+                            _error!,
+                            style: AppTheme.body(color: Colors.red, size: 13),
+                          ),
+                        ],
+                      )
+                    : _items.isEmpty
+                        ? ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: [
+                              SizedBox(
+                                height:
+                                    MediaQuery.sizeOf(context).height * 0.45,
+                                child: Center(
+                                  child: Text(
+                                    'No activity yet',
+                                    style: AppTheme.body(
+                                      size: 14,
+                                      color: AppTheme.muted,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
-                        )
-                      : ListView.separated(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-                          itemCount: _items.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 10),
-                          itemBuilder: (_, i) {
+                            ],
+                          )
+                        : ListView.separated(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.fromLTRB(0, 8, 0, 28),
+                            itemCount: _items.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (_, i) {
                             final item = _items[i];
                             return Material(
                               color: item.isRead
@@ -496,7 +543,8 @@ class _FamilyActivityScreenState extends State<FamilyActivityScreen> {
                             );
                           },
                         ),
-            ),
+              ),
+      ),
     );
   }
 }

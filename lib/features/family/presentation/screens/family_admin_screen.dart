@@ -4,7 +4,10 @@ import 'package:provider/provider.dart';
 
 import '../../../../app/router.dart';
 import '../../../../app/theme.dart';
+import '../../../../core/mixins/family_id_reload_mixin.dart';
+import '../../../../core/utils/banner_crop.dart';
 import '../../../../core/utils/media_url.dart';
+import '../../../../core/utils/upload_limits.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
 import '../../../../core/widgets/responsive.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
@@ -18,7 +21,8 @@ class FamilyAdminScreen extends StatefulWidget {
   State<FamilyAdminScreen> createState() => _FamilyAdminScreenState();
 }
 
-class _FamilyAdminScreenState extends State<FamilyAdminScreen> {
+class _FamilyAdminScreenState extends State<FamilyAdminScreen>
+    with FamilyIdReloadMixin {
   final _name = TextEditingController();
   final _description = TextEditingController();
   final _hometown = TextEditingController();
@@ -31,11 +35,15 @@ class _FamilyAdminScreenState extends State<FamilyAdminScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      startWatchingFamilyId(_load);
+      _load();
+    });
   }
 
   @override
   void dispose() {
+    stopWatchingFamilyId();
     _name.dispose();
     _description.dispose();
     _hometown.dispose();
@@ -43,6 +51,9 @@ class _FamilyAdminScreenState extends State<FamilyAdminScreen> {
   }
 
   bool _isAdminFamily(Map<String, dynamic>? family, FamilySessionProvider session) {
+    if (session.current?.isAdmin == true || session.current?.isCreator == true) {
+      return true;
+    }
     final role = (family?['role'] ?? session.current?.role ?? '').toString().toLowerCase();
     if (role == 'admin' || role == 'creator' || role == 'owner') return true;
     final auth = context.read<AuthProvider>();
@@ -129,10 +140,20 @@ class _FamilyAdminScreenState extends State<FamilyAdminScreen> {
     );
     if (file == null) return;
     try {
-      await context
-          .read<FamilyApiService>()
-          .uploadFamilyAvatar(familyId, file.path);
-      _load();
+      final cropped = await cropImageToAspect(
+        sourcePath: file.path,
+        aspectRatio: 21 / 9,
+      );
+      await assertUploadFile(
+        cropped,
+        maxBytes: kMaxFamilyBannerBytes,
+        allowedExt: kImageUploadExts,
+      );
+      if (!mounted) return;
+      final api = context.read<FamilyApiService>();
+      await api.uploadFamilyAvatar(familyId, cropped);
+      if (!mounted) return;
+      await _load();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/widgets/ft_widgets.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../settings/presentation/providers/theme_settings_provider.dart';
@@ -22,7 +23,7 @@ class FamilyChatHubScreen extends StatefulWidget {
 }
 
 class _FamilyChatHubScreenState extends State<FamilyChatHubScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, FamilyIdReloadMixin {
   late final TabController _tabs;
   final _chatKey = GlobalKey<FamilyChatPanelState>();
   final _roomKey = GlobalKey<FamilyRoomPanelState>();
@@ -41,7 +42,10 @@ class _FamilyChatHubScreenState extends State<FamilyChatHubScreen>
     _tabs.addListener(() {
       if (!_tabs.indexIsChanging) setState(() {});
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      startWatchingFamilyId(_load);
+      _load();
+    });
   }
 
   @override
@@ -56,6 +60,7 @@ class _FamilyChatHubScreenState extends State<FamilyChatHubScreen>
 
   @override
   void dispose() {
+    stopWatchingFamilyId();
     _tabs.dispose();
     super.dispose();
   }
@@ -92,23 +97,32 @@ class _FamilyChatHubScreenState extends State<FamilyChatHubScreen>
           .toList();
       _chatKey.currentState?.loadConversations();
       _roomKey.currentState?.loadRooms();
-      await _openPendingPeer();
     } catch (e) {
       _error = e.toString();
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+        if ((_pendingPeer ?? '').isNotEmpty) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _openPendingPeer();
+          });
+        }
+      }
     }
   }
 
   Future<void> _openPendingPeer() async {
     final peer = _pendingPeer;
     if (peer == null || peer.isEmpty) return;
-    _pendingPeer = null;
     _tabs.animateTo(0);
     await Future<void>.delayed(const Duration(milliseconds: 80));
     if (!mounted) return;
-    await _chatKey.currentState?.openChat(peer);
-    if (mounted) setState(() => _inThread = true);
+    final chat = _chatKey.currentState;
+    if (chat == null) return;
+    await chat.openChat(peer);
+    if (!mounted) return;
+    _pendingPeer = null;
+    setState(() => _inThread = true);
   }
 
   Future<void> _createRoom() async {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/utils/media_url.dart';
 import '../../../../core/widgets/ft_widgets.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
@@ -29,7 +30,8 @@ class FamilyTreeScreen extends StatefulWidget {
   State<FamilyTreeScreen> createState() => _FamilyTreeScreenState();
 }
 
-class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
+class _FamilyTreeScreenState extends State<FamilyTreeScreen>
+    with FamilyIdReloadMixin {
   final _graphKey = GlobalKey<FamilyGraphViewState>();
   final _rootKey = GlobalKey<RootTreeViewState>();
   final _search = TextEditingController();
@@ -67,6 +69,7 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      startWatchingFamilyId(_load);
       _loadTheme();
       _load();
     });
@@ -80,6 +83,7 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
 
   @override
   void dispose() {
+    stopWatchingFamilyId();
     _search.dispose();
     super.dispose();
   }
@@ -1506,7 +1510,7 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
                                   _viewMode == 'diagram') ...[
                                 const SizedBox(height: 8),
                                 Text(
-                                  'Place on tree',
+                                  'Tap to place on tree',
                                   style: AppTheme.body(
                                     size: 12,
                                     weight: FontWeight.w800,
@@ -1534,7 +1538,20 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen> {
                                           ),
                                         ),
                                         label: Text(m.name),
-                                        onPressed: () => _openLink(m),
+                                        onPressed: () {
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                'Choose where to place ${m.name} on the tree',
+                                              ),
+                                              duration: const Duration(
+                                                seconds: 2,
+                                              ),
+                                            ),
+                                          );
+                                          _openLink(m);
+                                        },
                                       );
                                     },
                                   ),

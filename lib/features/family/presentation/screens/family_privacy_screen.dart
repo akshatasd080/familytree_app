@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
 import '../../../../core/widgets/responsive.dart';
 import '../../data/family_api_service.dart';
@@ -15,7 +16,8 @@ class FamilyPrivacyScreen extends StatefulWidget {
   State<FamilyPrivacyScreen> createState() => _FamilyPrivacyScreenState();
 }
 
-class _FamilyPrivacyScreenState extends State<FamilyPrivacyScreen> {
+class _FamilyPrivacyScreenState extends State<FamilyPrivacyScreen>
+    with FamilyIdReloadMixin {
   Map<String, String> _privacy = normalizePrivacy(const {});
   Map<String, dynamic> _profile = const {};
   bool _loading = true;
@@ -37,7 +39,16 @@ class _FamilyPrivacyScreenState extends State<FamilyPrivacyScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      startWatchingFamilyId(_load);
+      _load();
+    });
+  }
+
+  @override
+  void dispose() {
+    stopWatchingFamilyId();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -77,25 +88,35 @@ class _FamilyPrivacyScreenState extends State<FamilyPrivacyScreen> {
               '')
           .toString()
           .replaceAll(RegExp(r'\D'), '');
+      if (!RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
+        setState(() {
+          _saving = false;
+          _error = 'Complete your profile phone before saving privacy';
+        });
+        return;
+      }
+      final educations =
+          _profile['educations'] is List ? _profile['educations'] as List : [];
+      final jobs = _profile['jobs'] is List ? _profile['jobs'] as List : [];
+      final email = (_profile['email'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      final emailOk = email.isNotEmpty &&
+          !email.endsWith('@phone.familytree.local');
       await context.read<FamilyApiService>().updateMyFamilyProfile({
         if (name.isNotEmpty) 'name': name,
-        if (phone.isNotEmpty) 'phone': phone,
-        if ((_profile['email'] ?? '').toString().trim().isNotEmpty)
-          'email': _profile['email'].toString().trim().toLowerCase(),
-        if ((_profile['location'] ?? '').toString().trim().isNotEmpty)
-          'location': _profile['location'].toString().trim(),
-        if (_profile['dateOfBirth'] != null)
-          'dateOfBirth': _profile['dateOfBirth'],
-        if (_profile['dateOfMarriage'] != null)
-          'dateOfMarriage': _profile['dateOfMarriage'],
-        if (_profile['bloodGroup'] != null)
-          'bloodGroup': _profile['bloodGroup'],
-        if (_profile['about'] != null) 'about': _profile['about'],
-        if (_profile['treeCardShow'] != null)
-          'treeCardShow': _profile['treeCardShow'],
-        if (_profile['educations'] is List)
-          'educations': _profile['educations'],
-        if (_profile['jobs'] is List) 'jobs': _profile['jobs'],
+        'phone': phone,
+        // Omit email when empty so backend does not require it (phone-only users).
+        if (emailOk) 'email': email,
+        'location': (_profile['location'] ?? '').toString(),
+        'dateOfBirth': _profile['dateOfBirth'],
+        'dateOfMarriage': _profile['dateOfMarriage'],
+        'bloodGroup': _profile['bloodGroup'] ?? '',
+        'about': _profile['about'] ?? '',
+        'treeCardShow': _profile['treeCardShow'] ?? 'education',
+        'educations': educations,
+        'jobs': jobs,
         'privacy': _privacy,
       });
       if (!mounted) return;

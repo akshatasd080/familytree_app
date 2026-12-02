@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../core/utils/upload_limits.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../../domain/ego_tree.dart';
@@ -173,7 +174,21 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
       source: ImageSource.gallery,
       imageQuality: 85,
     );
-    if (file != null) setState(() => _photoPath = file.path);
+    if (file == null) return;
+    try {
+      await assertUploadFile(
+        file.path,
+        maxBytes: kMaxAvatarBytes,
+        allowedExt: kImageUploadExts,
+      );
+      setState(() {
+        _photoPath = file.path;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
+    }
   }
 
   Future<void> _checkPhone() async {
@@ -204,7 +219,13 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
                     ? 'Invitation already pending'
                     : '');
       });
-    } catch (_) {}
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _phoneBlocked = true;
+        _phoneHint = e.toString();
+      });
+    }
   }
 
   Future<void> _checkEmail() async {
@@ -228,11 +249,19 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
                     ? 'Invitation already pending'
                     : null);
       });
-    } catch (_) {}
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _emailHint = e.toString());
+    }
   }
 
   Future<String?> _uploadAvatar() async {
     if (_photoPath == null) return null;
+    await assertUploadFile(
+      _photoPath!,
+      maxBytes: kMaxAvatarBytes,
+      allowedExt: kImageUploadExts,
+    );
     final res = await context
         .read<FamilyApiService>()
         .uploadFamilyMemberPhoto(widget.familyId, _photoPath!);

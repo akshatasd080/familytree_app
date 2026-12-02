@@ -32,8 +32,14 @@ class _FamilyTreeAppState extends State<FamilyTreeApp> {
   void initState() {
     super.initState();
     _api = ApiClient(
-      onFamilyInactive: () {
-        _auth.logout();
+      onFamilyInactive: (code) {
+        _auth.logout(inactiveCode: code);
+        final flag = code == 'MEMBER_INACTIVE'
+            ? 'member-inactive'
+            : 'family-inactive';
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _router.go('/login?flag=$flag');
+        });
       },
     );
     _auth = AuthProvider(_api);

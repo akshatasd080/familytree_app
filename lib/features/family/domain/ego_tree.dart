@@ -1022,40 +1022,84 @@ Map<String, String> ancestorCoupleLabels(dynamic level) {
   };
 }
 
-Map<String, String> generationBadgeMeta(int level) {
-  final display = level + 1;
-  final ord = display == 1
-      ? '1st'
-      : display == 2
-          ? '2nd'
-          : display == 3
-              ? '3rd'
-              : '${display}th';
-  if (level == 0) {
-    return {'title': '$ord Generation', 'subtitle': '(You / Cousins)'};
-  }
-  if (level == 1) {
-    return {'title': '$ord Generation', 'subtitle': '(Parents / Uncles)'};
-  }
-  if (level == 2) {
-    return {'title': '$ord Generation', 'subtitle': '(Grandparents)'};
-  }
-  if (level == 3) {
-    return {'title': '$ord Generation', 'subtitle': '(Great Grandparents)'};
-  }
-  final labels = ancestorCoupleLabels(level);
-  return {'title': '$ord Generation', 'subtitle': '(${labels['short']})'};
+/// Ordinal label for a display generation number (1 → 1st, 2 → 2nd, …).
+String generationOrdinal(int displayNum) {
+  final n = displayNum <= 0 ? 1 : displayNum;
+  if (n == 1) return '1st';
+  if (n == 2) return '2nd';
+  if (n == 3) return '3rd';
+  return '${n}th';
 }
 
-String _ancestorGenerationTitle(int level) {
-  if (level == 1) return 'Generation 1 · Parents & Uncles';
-  if (level == 2) return 'Generation 2 · Grandparents';
-  if (level == 3) return 'Generation 3 · Great-grandparents';
+/// Lineage display number: oldest ancestor in the tree = Gen 1.
+/// Internal level: 1=parents, 2=grandparents, … 0=you, -1=children.
+/// [filledAncestorDepth] = highest ancestor level that has at least one member.
+int lineageDisplayGeneration(int level, [int filledAncestorDepth = 0]) {
+  final d = filledAncestorDepth < 0 ? 0 : filledAncestorDepth;
+  if (level > 0) return d - level + 1;
+  if (level == 0) return d + 1;
+  return d + 1 + level.abs();
+}
+
+Map<String, String> generationBadgeMeta(
+  int level, [
+  int filledAncestorDepth = 0,
+]) {
+  final display = lineageDisplayGeneration(level, filledAncestorDepth);
+  final ord = generationOrdinal(display);
+  if (level == 0) {
+    return {
+      'title': '$ord Generation',
+      'subtitle': '(You / Cousins)',
+      'displayGeneration': '$display',
+    };
+  }
+  if (level == -1) {
+    return {
+      'title': '$ord Generation',
+      'subtitle': '(Children)',
+      'displayGeneration': '$display',
+    };
+  }
+  if (level == 1) {
+    return {
+      'title': '$ord Generation',
+      'subtitle': '(Parents / Uncles)',
+      'displayGeneration': '$display',
+    };
+  }
+  if (level == 2) {
+    return {
+      'title': '$ord Generation',
+      'subtitle': '(Grandparents)',
+      'displayGeneration': '$display',
+    };
+  }
+  if (level == 3) {
+    return {
+      'title': '$ord Generation',
+      'subtitle': '(Great Grandparents)',
+      'displayGeneration': '$display',
+    };
+  }
+  final labels = ancestorCoupleLabels(level);
+  return {
+    'title': '$ord Generation',
+    'subtitle': '(${labels['short']})',
+    'displayGeneration': '$display',
+  };
+}
+
+String _ancestorGenerationTitle(int level, [int? displayNum]) {
+  final n = displayNum ?? level;
+  if (level == 1) return 'Generation $n · Parents & Uncles';
+  if (level == 2) return 'Generation $n · Grandparents';
+  if (level == 3) return 'Generation $n · Great-grandparents';
   if (level >= 4) {
     final labels = ancestorCoupleLabels(level);
-    return 'Generation $level · ${labels['title']}';
+    return 'Generation $n · ${labels['title']}';
   }
-  return 'Generation $level';
+  return 'Generation $n';
 }
 
 String _ancestorGenerationSubtitle(int level) {
@@ -1306,6 +1350,7 @@ GenerationLayersResult buildGenerationLayers(
       title: _ancestorGenerationTitle(level),
       subtitle: _ancestorGenerationSubtitle(level),
       members: atLevel,
+      displayGeneration: level,
     ));
   }
 
@@ -1353,6 +1398,7 @@ GenerationLayersResult buildGenerationLayers(
     title: 'You · Current generation',
     subtitle: 'You · Spouse · Siblings · Cousins',
     members: selfMembers,
+    displayGeneration: 1,
   ));
 
   final childMembers = _uniqueMembers(
@@ -1394,7 +1440,40 @@ GenerationLayersResult buildGenerationLayers(
     title: 'Children · Next generation',
     subtitle: 'Son · Daughter',
     members: _uniqueMembers(childMembers),
+    displayGeneration: 1,
   ));
+
+  // Oldest person present → Gen 1 (empty unlocked ancestor slots don't steal Gen 1)
+  var filledAncestorDepth = 0;
+  for (final layer in layers) {
+    if (layer.direction == 'ancestor' && layer.members.isNotEmpty) {
+      if (layer.level > filledAncestorDepth) {
+        filledAncestorDepth = layer.level;
+      }
+    }
+  }
+
+  for (var i = 0; i < layers.length; i++) {
+    final layer = layers[i];
+    final displayGeneration =
+        lineageDisplayGeneration(layer.level, filledAncestorDepth);
+    final String title;
+    if (layer.direction == 'ancestor') {
+      title = _ancestorGenerationTitle(layer.level, displayGeneration);
+    } else if (layer.direction == 'self') {
+      title = 'Generation $displayGeneration · You';
+    } else {
+      title = 'Generation $displayGeneration · Children';
+    }
+    layers[i] = GenerationLayer(
+      level: layer.level,
+      direction: layer.direction,
+      title: title,
+      subtitle: layer.subtitle,
+      members: layer.members,
+      displayGeneration: displayGeneration,
+    );
+  }
 
   final byUserId = <String, MemberMap>{};
   for (final layer in layers) {
@@ -1412,7 +1491,11 @@ GenerationLayersResult buildGenerationLayers(
           _norm(existing['generationRole']) == 'cousin') {
         continue;
       }
-      byUserId[key] = {...m, 'layerLevel': layer.level};
+      byUserId[key] = {
+        ...m,
+        'layerLevel': layer.level,
+        'displayGeneration': layer.displayGeneration,
+      };
     }
   }
 
@@ -1420,6 +1503,7 @@ GenerationLayersResult buildGenerationLayers(
     focusId: focusId,
     layers: layers,
     byUserId: byUserId,
+    filledAncestorDepth: filledAncestorDepth,
   );
 }
 
@@ -1430,6 +1514,7 @@ class GenerationLayer {
     required this.title,
     required this.subtitle,
     required this.members,
+    this.displayGeneration = 1,
   });
 
   final int level;
@@ -1437,6 +1522,8 @@ class GenerationLayer {
   final String title;
   final String subtitle;
   final List<MemberMap> members;
+  /// Lineage Gen number (oldest ancestors = 1), matching web.
+  final int displayGeneration;
 }
 
 class GenerationLayersResult {
@@ -1444,11 +1531,13 @@ class GenerationLayersResult {
     required this.focusId,
     required this.layers,
     required this.byUserId,
+    this.filledAncestorDepth = 0,
   });
 
   final String? focusId;
   final List<GenerationLayer> layers;
   final Map<String, MemberMap> byUserId;
+  final int filledAncestorDepth;
 }
 
 /// Highest ancestor generation that already has at least one member (0 if none).

@@ -19,6 +19,7 @@ class AuthProvider extends ChangeNotifier {
   bool loading = true;
   bool initialized = false;
   Object? error;
+  String? lastInactiveCode;
 
   bool get isAuthenticated => user != null;
   bool hasPermission(String name) => permissions.contains(name);
@@ -70,6 +71,7 @@ class AuthProvider extends ChangeNotifier {
       if (result.token != null && result.token!.isNotEmpty) {
         await _api.setToken(result.token!);
       }
+      lastInactiveCode = null;
       user = result.user;
       try {
         permissions = await _authApi.permissions();
@@ -97,6 +99,7 @@ class AuthProvider extends ChangeNotifier {
     AuthUser? sessionUser,
   }) async {
     await _api.setToken(token);
+    lastInactiveCode = null;
     user = sessionUser;
     try {
       permissions = await _authApi.permissions();
@@ -108,11 +111,14 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> logout() async {
+  Future<void> logout({String? inactiveCode}) async {
     await _api.clearToken();
     user = null;
     permissions = const [];
     error = null;
+    if (inactiveCode != null && inactiveCode.isNotEmpty) {
+      lastInactiveCode = inactiveCode;
+    }
     notifyListeners();
   }
 

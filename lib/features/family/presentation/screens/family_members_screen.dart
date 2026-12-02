@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/utils/media_url.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
 import '../../../../core/widgets/responsive.dart';
@@ -19,7 +20,8 @@ class FamilyMembersScreen extends StatefulWidget {
   State<FamilyMembersScreen> createState() => _FamilyMembersScreenState();
 }
 
-class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
+class _FamilyMembersScreenState extends State<FamilyMembersScreen>
+    with FamilyIdReloadMixin {
   final _search = TextEditingController();
 
   List<FamilyMember> _members = const [];
@@ -30,15 +32,20 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
   bool _isAdmin = false;
   String? _error;
   String? _busyId;
+  String _membersTab = 'active'; // active | memorial
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      startWatchingFamilyId(_load);
+      _load();
+    });
   }
 
   @override
   void dispose() {
+    stopWatchingFamilyId();
     _search.dispose();
     super.dispose();
   }
@@ -57,10 +64,20 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
         auth.hasPermission('family.admin');
   }
 
+  List<FamilyMember> get _livingMembers =>
+      _members.where((m) => m.isAlive).toList();
+
+  List<FamilyMember> get _memorialMembers =>
+      _members.where((m) => !m.isAlive).toList();
+
+  List<FamilyMember> get _tabMembers =>
+      _membersTab == 'memorial' ? _memorialMembers : _livingMembers;
+
   List<FamilyMember> get _filtered {
     final q = _search.text.trim().toLowerCase();
-    if (q.isEmpty) return _members;
-    return _members.where((m) {
+    final base = _tabMembers;
+    if (q.isEmpty) return base;
+    return base.where((m) {
       final hay =
           '${m.name} ${m.relationship ?? ''} ${m.displayEmail} ${m.phone ?? ''} ${m.status ?? ''}'
               .toLowerCase();
@@ -212,6 +229,28 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
   }
 
   Future<void> _addMember() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add family member'),
+        content: const Text('Is this person living or a memorial entry?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'memorial'),
+            child: const Text('Memorial'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, 'living'),
+            child: const Text('Living'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'memorial') {
+      await _addMemorialMember();
+      return;
+    }
     final familyId = context.read<FamilySessionProvider>().familyId;
     if (familyId == null || _members.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -239,6 +278,178 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
       focusUserId: relatedTo.userId ?? relatedTo.id,
     );
     if (ok && mounted) await _load();
+  }
+
+  Future<void> _addMemorialMember() async {
+    final familyId = context.read<FamilySessionProvider>().familyId;
+    if (familyId == null) return;
+    final nameCtrl = TextEditingController();
+    final relCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add memorial member'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Memorial member — only name is required. No email or OTP.',
+              style: AppTheme.body(size: 12, color: AppTheme.muted),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Name'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: relCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Relationship (optional)',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Add member'),
+          ),
+        ],
+      ),
+    );
+    final name = nameCtrl.text.trim();
+    final relationship = relCtrl.text.trim();
+    nameCtrl.dispose();
+    relCtrl.dispose();
+    if (ok != true || !mounted) return;
+    if (name.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a valid name')),
+      );
+      return;
+    }
+    try {
+      await context.read<FamilyApiService>().addFamilyMemberWithOtp(familyId, {
+        'name': name,
+        if (relationship.isNotEmpty) 'relationship': relationship,
+        'isAlive': false,
+        'profileInfo': {
+          'isAlive': false,
+        },
+      });
+      if (!mounted) return;
+      setState(() => _membersTab = 'memorial');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Memorial member added')),
+      );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not add member: $e')),
+      );
+    }
+  }
+
+  Future<void> _markMemorial(FamilyMember member) async {
+    final familyId = context.read<FamilySessionProvider>().familyId;
+    if (familyId == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Mark ${member.name} as not alive?'),
+        content: const Text(
+          'They stay on the family tree as a memorial.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFBE123C),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Mark memorial'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await context.read<FamilyApiService>().updateFamilyMember(
+        familyId,
+        member.id,
+        {
+          'isAlive': false,
+          'profileInfo': {
+            ...member.profileInfo,
+            'isAlive': false,
+          },
+        },
+      );
+      if (!mounted) return;
+      setState(() => _membersTab = 'memorial');
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e')),
+      );
+    }
+  }
+
+  Future<void> _toggleActive(FamilyMember member) async {
+    final familyId = context.read<FamilySessionProvider>().familyId;
+    if (familyId == null) return;
+    final nextActive = !member.isMembershipActive;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          nextActive
+              ? 'Activate ${member.name}?'
+              : 'Deactivate ${member.name}?',
+        ),
+        content: Text(
+          nextActive
+              ? 'They can sign in and use this family again.'
+              : 'They stay on the tree but cannot sign in until reactivated.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(nextActive ? 'Activate' : 'Deactivate'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await context.read<FamilyApiService>().setFamilyMemberStatus(
+            familyId,
+            member.id,
+            nextActive,
+          );
+      if (!mounted) return;
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e')),
+      );
+    }
   }
 
   Future<void> _openMember(FamilyMember member) async {
@@ -509,6 +720,26 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
                             ),
                           ),
                         ),
+                        const SizedBox(height: 12),
+                        SegmentedButton<String>(
+                          segments: [
+                            ButtonSegment(
+                              value: 'active',
+                              label: Text('Active (${_livingMembers.length})'),
+                              icon: const Icon(Icons.people_alt_outlined),
+                            ),
+                            ButtonSegment(
+                              value: 'memorial',
+                              label: Text(
+                                'Memorial (${_memorialMembers.length})',
+                              ),
+                              icon: const Icon(Icons.local_florist_outlined),
+                            ),
+                          ],
+                          selected: {_membersTab},
+                          onSelectionChanged: (s) =>
+                              setState(() => _membersTab = s.first),
+                        ),
                         if (_isAdmin) ...[
                           const SizedBox(height: 18),
                           _SectionTitle(
@@ -733,12 +964,18 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
                         ],
                         const SizedBox(height: 12),
                         _SectionTitle(
-                          title: 'Family members',
+                          title: _membersTab == 'memorial'
+                              ? 'Memorial'
+                              : 'Active members',
                           count: filtered.length,
                         ),
                         const SizedBox(height: 8),
                         if (filtered.isEmpty)
-                          const _EmptyHint(text: 'No members match your search.')
+                          _EmptyHint(
+                            text: _membersTab == 'memorial'
+                                ? 'No memorial members yet.'
+                                : 'No members match your search.',
+                          )
                         else
                           ...filtered.map((m) {
                             final avatar = mediaUrl(m.avatar);
@@ -798,10 +1035,36 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen> {
                                           ],
                                         ),
                                       ),
-                                      Icon(
-                                        Icons.chevron_right_rounded,
-                                        color: AppTheme.muted,
-                                      ),
+                                      if (_isAdmin && !m.isOwner)
+                                        PopupMenuButton<String>(
+                                          onSelected: (v) {
+                                            if (v == 'memorial') {
+                                              _markMemorial(m);
+                                            } else if (v == 'toggle') {
+                                              _toggleActive(m);
+                                            }
+                                          },
+                                          itemBuilder: (_) => [
+                                            if (m.isAlive)
+                                              const PopupMenuItem(
+                                                value: 'memorial',
+                                                child: Text('Mark memorial'),
+                                              ),
+                                            PopupMenuItem(
+                                              value: 'toggle',
+                                              child: Text(
+                                                m.isMembershipActive
+                                                    ? 'Deactivate'
+                                                    : 'Activate',
+                                              ),
+                                            ),
+                                          ],
+                                        )
+                                      else
+                                        Icon(
+                                          Icons.chevron_right_rounded,
+                                          color: AppTheme.muted,
+                                        ),
                                     ],
                                   ),
                                 ),

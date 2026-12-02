@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/api_constants.dart';
 import 'api_exception.dart';
 
-typedef FamilyInactiveHandler = void Function();
+typedef FamilyInactiveHandler = void Function(String? code);
 
 /// Dio client matching tree_frontend `src/api/axios.js`.
 class ApiClient {
@@ -35,7 +35,7 @@ class ApiClient {
           final code = data is Map ? data['code']?.toString() : null;
           if (code == 'FAMILY_INACTIVE' || code == 'MEMBER_INACTIVE') {
             clearToken();
-            _onFamilyInactive?.call();
+            _onFamilyInactive?.call(code);
           }
           handler.next(error);
         },

@@ -184,6 +184,20 @@ class FamilyChatPanelState extends State<FamilyChatPanel> {
     _notifyThread();
   }
 
+  DateTime? _parseChatTime(dynamic raw) {
+    if (raw == null) return null;
+    var s = raw.toString().trim();
+    if (s.isEmpty) return null;
+    // ISO without Z is often UTC from the API — append Z before toLocal.
+    final looksIso = RegExp(r'^\d{4}-\d{2}-\d{2}T').hasMatch(s);
+    if (looksIso &&
+        !s.endsWith('Z') &&
+        !RegExp(r'[+-]\d{2}:?\d{2}$').hasMatch(s)) {
+      s = '${s}Z';
+    }
+    return DateTime.tryParse(s);
+  }
+
   String _relativeTime(Map<String, dynamic> c) {
     final last = c['lastMessage'];
     dynamic raw;
@@ -191,14 +205,15 @@ class FamilyChatPanelState extends State<FamilyChatPanel> {
       raw = last['createdAt'] ?? last['created_at'] ?? last['sentAt'];
     }
     raw ??= c['updatedAt'] ?? c['updated_at'] ?? c['lastActiveAt'];
-    final when = DateTime.tryParse('$raw');
+    final when = _parseChatTime(raw);
     if (when == null) return '';
-    final diff = DateTime.now().difference(when.toLocal());
+    final local = when.toLocal();
+    final diff = DateTime.now().difference(local);
     if (diff.inMinutes < 1) return 'now';
     if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
     if (diff.inHours < 24) return '${diff.inHours}h ago';
     if (diff.inDays < 7) return '${diff.inDays}d ago';
-    return '${when.day}/${when.month}';
+    return '${local.day}/${local.month}';
   }
 
   Future<void> _send() async {

@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
 import '../../../../core/widgets/responsive.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
@@ -28,7 +29,8 @@ class FamilyEventsScreen extends StatefulWidget {
   State<FamilyEventsScreen> createState() => _FamilyEventsScreenState();
 }
 
-class _FamilyEventsScreenState extends State<FamilyEventsScreen> {
+class _FamilyEventsScreenState extends State<FamilyEventsScreen>
+    with FamilyIdReloadMixin {
   List<Map<String, dynamic>> _events = const [];
   List<FamilyMember> _members = const [];
   bool _loading = true;
@@ -52,7 +54,16 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen> {
   void initState() {
     super.initState();
     _selectedDay = DateTime.now();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      startWatchingFamilyId(_load);
+      _load();
+    });
+  }
+
+  @override
+  void dispose() {
+    stopWatchingFamilyId();
+    super.dispose();
   }
 
   DateTime? _eventDate(Map<String, dynamic> e) {

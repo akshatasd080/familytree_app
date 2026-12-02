@@ -33,8 +33,22 @@ class _SpeechToTextButtonState extends State<SpeechToTextButton> {
   Future<void> _init() async {
     try {
       _available = await _speech.initialize(
-        onError: (_) {
-          if (mounted) setState(() => _listening = false);
+        onError: (error) {
+          if (!mounted) return;
+          final wasListening = _listening;
+          setState(() => _listening = false);
+          if (wasListening) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  error.errorMsg.isNotEmpty
+                      ? error.errorMsg
+                      : 'Speech recognition failed',
+                ),
+                duration: const Duration(seconds: 2),
+              ),
+            );
+          }
         },
         onStatus: (status) {
           if (!mounted) return;

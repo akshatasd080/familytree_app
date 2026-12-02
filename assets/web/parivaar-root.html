@@ -80,10 +80,10 @@ h1{margin:0;font:700 20px/1.1 var(--display);letter-spacing:-.01em}
 }
 .play svg{width:20px;height:20px;fill:currentColor;flex:none}
 .play:hover{filter:brightness(1.08)}
-.sbtn{width:40px;height:40px;display:grid;place-items:center;padding:0;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--fg);cursor:pointer;flex:none}
+.sbtn{width:40px;height:40px;display:grid;place-items:center;padding:0;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--fg);cursor:pointer;flex:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .sbtn:hover{border-color:var(--line2)}
-.sbtn:disabled{opacity:.35;cursor:default}
-.sbtn svg{width:16px;height:16px;fill:currentColor}
+.sbtn:disabled{opacity:.35;cursor:default;pointer-events:none}
+.sbtn svg{width:16px;height:16px;fill:currentColor;pointer-events:none}
 .speed{display:flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;flex:none;margin-left:auto}
 .speed button{height:38px;min-width:42px;padding:0 8px;border:0;background:transparent;color:var(--muted);font:600 12.5px var(--body);cursor:pointer}
 .speed button.on{background:rgba(233,185,95,.18);color:var(--accent)}
@@ -268,7 +268,7 @@ function hexA(h,a){const c=new THREE.Color(h);return 'rgba('+Math.round(c.r*255)
 function rng(seed){let s=(seed>>>0)||1;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
 
 const stage=$('stage');
-if(!window.THREE){stage.innerHTML='<div class="fallback">3D library failed to load. Please refresh the page.</div>';return;}
+if(!window.THREE){stage.innerHTML='<div class="fallback">3D library failed to load. Please refresh the page.</div>';try{window.parent.postMessage({type:'parivaar-engine-error',message:'Root view needs network for 3D engine'},'*');}catch(e){}return;}
 
 /* ================= renderer / scene ================= */
 const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
@@ -922,8 +922,26 @@ function jumpTo(t){
   if(t>time+0.01){stopAt=t;playing=true;}else{time=t;playing=false;stopAt=null;}
 }
 function stepGen(dir){
-  if(dir>0){for(let g=0;g<gens;g++) if(genEnd[g]>time+0.01){jumpTo(genEnd[g]);return;}}
-  else{let tgt=0; for(let g=0;g<gens;g++) if(genEnd[g]<time-0.05) tgt=genEnd[g]; time=tgt; playing=false; stopAt=null;}
+  if(!gens||!total) return;
+  if(dir>0){
+    // Jump to the end of the next incomplete generation (immediate — WebView-safe)
+    for(let g=0;g<gens;g++){
+      if(genEnd[g]>time+0.01){
+        time=genEnd[g];
+        playing=false;
+        stopAt=null;
+        idleT=10;
+        applyTime(time,0.05);
+        refreshUI();
+        return;
+      }
+    }
+    return;
+  }
+  let tgt=0;
+  for(let g=0;g<gens;g++) if(genEnd[g]<time-0.05) tgt=genEnd[g];
+  time=tgt; playing=false; stopAt=null; idleT=10;
+  applyTime(time,0.05); refreshUI();
 }
 function measureUI(){
   const mobile=window.innerWidth<=640;
@@ -967,8 +985,28 @@ playBtn.addEventListener('click',()=>{
   if(time>=total-0.01){time=0;playing=true;stopAt=null;}
   else{playing=!playing;stopAt=null;}
 });
-nextBtn.addEventListener('click',()=>stepGen(1));
-prevBtn.addEventListener('click',()=>stepGen(-1));
+// Prefer pointerup in WebView (click can be delayed/dropped); ignore synthetic mouse after touch.
+function bindStep(btn,dir){
+  let armed=false, last=0;
+  btn.addEventListener('pointerdown',e=>{
+    if(btn.disabled) return;
+    if(e.pointerType==='mouse'&&e.button!==0) return;
+    armed=true;
+  });
+  btn.addEventListener('pointercancel',()=>{armed=false;});
+  btn.addEventListener('pointerleave',()=>{armed=false;});
+  btn.addEventListener('pointerup',e=>{
+    if(!armed||btn.disabled) return;
+    armed=false;
+    if(e.pointerType==='mouse'&&e.button!==0) return;
+    const now=performance.now();
+    if(now-last<180) return;
+    last=now;
+    stepGen(dir);
+  });
+}
+bindStep(nextBtn,1);
+bindStep(prevBtn,-1);
 $('speed').addEventListener('click',e=>{
   const b=e.target.closest('button[data-speed]'); if(!b) return;
   speed=parseFloat(b.dataset.speed);
