@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 
 import '../../../../app/theme.dart';
 import '../../../../core/utils/media_url.dart';
+import '../../../../core/utils/safe_bottom.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
@@ -313,7 +315,12 @@ class _MemberPreviewSheet extends StatelessWidget {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    8,
+                    16,
+                    16 + safeBottomInset(context),
+                  ),
                   child: Column(
                     children: [
                       Row(
@@ -713,11 +720,13 @@ class _EditPairFields {
 
 class _MemberEditSheetState extends State<_MemberEditSheet> {
   late final TextEditingController _name;
+  late final TextEditingController _email;
   late final TextEditingController _phone;
   late final TextEditingController _notes;
   late String _location;
   late String _relationship;
   late String _savedPhone;
+  late String _savedEmail;
   late String _gender;
   late String _blood;
   late String _treeCardShow;
@@ -735,6 +744,8 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
     final m = widget.member;
     final info = m.profileInfo;
     _name = TextEditingController(text: m.name);
+    _email = TextEditingController(text: m.displayEmail);
+    _savedEmail = m.displayEmail;
     final phone = (m.phone ?? info['phone'] ?? '')
         .toString()
         .replaceAll(RegExp(r'\D'), '');
@@ -813,6 +824,7 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
   @override
   void dispose() {
     _name.dispose();
+    _email.dispose();
     _phone.dispose();
     _notes.dispose();
     for (final e in _educations) {
@@ -870,6 +882,7 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
         if (j.a.text.trim().isNotEmpty || j.b.text.trim().isNotEmpty)
           {'title': j.a.text.trim(), 'place': j.b.text.trim()},
     ];
+    final email = _email.text.trim().toLowerCase();
     final payload = <String, dynamic>{
       'name': _name.text.trim(),
       'location': _location.trim(),
@@ -883,6 +896,10 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
       if (_avatar != null && _avatar!.isNotEmpty) 'avatar': _avatar,
     };
     if (phone.isNotEmpty) payload['phone'] = phone;
+    // Backend updates User.email when a linked account exists (admin/self).
+    if (widget.member.hasLoginAccount && email != _savedEmail) {
+      payload['email'] = email;
+    }
     if (!widget.member.isSiteCreator) {
       payload['relationship'] = _relationship;
     }
@@ -937,7 +954,7 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
           ? widget.member.relationship
           : _relationship,
       status: widget.member.status,
-      email: widget.member.email,
+      email: email.isNotEmpty ? email : widget.member.email,
       phone: phone.isNotEmpty ? phone : widget.member.phone,
       avatar: _avatar ?? widget.member.avatar,
       gender: _gender.isEmpty ? widget.member.gender : _gender,
@@ -954,9 +971,17 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
 
   Future<void> _save() async {
     final phone = _phone.text.replaceAll(RegExp(r'\D'), '');
+    final email = _email.text.trim();
     if (_name.text.trim().length < 2) {
       setState(() => _error = 'Enter a valid name.');
       return;
+    }
+    if (widget.member.hasLoginAccount) {
+      final emailErr = Validators.email(email, required: false);
+      if (emailErr != null) {
+        setState(() => _error = emailErr);
+        return;
+      }
     }
     final needsPhone = widget.member.isAlive && phone.isNotEmpty;
     if (needsPhone && !RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
@@ -1028,7 +1053,7 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final email = widget.member.displayEmail;
+    final canEditEmail = widget.member.hasLoginAccount;
     final choices = [
       ..._relationshipChoices,
       if (_relationship.isNotEmpty &&
@@ -1041,7 +1066,9 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
       padding: EdgeInsets.only(
         left: 16,
         right: 16,
-        bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
+        bottom: MediaQuery.viewInsetsOf(context).bottom +
+            16 +
+            safeBottomInset(context),
       ),
       child: SingleChildScrollView(
         child: Column(
@@ -1105,18 +1132,31 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
               decoration: const InputDecoration(labelText: 'Member Name'),
             ),
             const SizedBox(height: 10),
-            InputDecorator(
-              decoration: const InputDecoration(
-                labelText: 'Member Email',
-                helperText: 'Members can add their own email from My Profile.',
-              ),
-              child: Text(
-                email.isEmpty ? 'No personal email yet' : email,
-                style: AppTheme.body(
-                  color: email.isEmpty ? AppTheme.muted : AppTheme.ink,
+            if (canEditEmail)
+              TextField(
+                controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Member Email',
+                  hintText: 'name@example.com',
+                  helperText:
+                      'Optional. Used for login recovery and family notices.',
+                ),
+              )
+            else
+              InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: 'Member Email',
+                  helperText:
+                      'No login account yet — email can be set after they join.',
+                ),
+                child: Text(
+                  'No personal email yet',
+                  style: AppTheme.body(color: AppTheme.muted),
                 ),
               ),
-            ),
             const SizedBox(height: 10),
             if (widget.member.isSiteCreator)
               InputDecorator(

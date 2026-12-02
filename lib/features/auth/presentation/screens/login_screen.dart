@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../../../../app/theme.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/utils/phone_utils.dart';
+import '../../../../core/utils/safe_bottom.dart';
 import '../../../../core/widgets/ft_widgets.dart';
 import '../../../family/data/family_api_service.dart';
 import '../../../settings/presentation/providers/theme_settings_provider.dart';
@@ -23,7 +24,7 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  int _tab = 0; // 0 find, 1 signin
+  int _tab = 0; // 0 find, 1 signin, 2 join
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _checkPhone = TextEditingController();
@@ -38,11 +39,14 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _familySearchLoading = false;
   bool _familySearchHighlight = false;
   bool _familySearchAttempted = false;
+  /// When search matched a phone that already belongs to families.
+  bool _familySearchIsMember = false;
   Map<String, dynamic>? _lookupResult;
   List<Map<String, dynamic>> _familyResults = [];
   String? _joinPrefillName;
   String? _joinPrefillEmail;
   String? _joinPrefillPhone;
+  String? _familySearchError;
   String? _error;
   String? _inactiveCode;
   bool _inactive = false;
@@ -90,7 +94,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final phone = (lookup?['phone'] ?? _checkPhone.text).toString().trim();
     final synthetic = email.endsWith('@phone.familytree.local');
     setState(() {
-      _tab = 0;
+      _tab = 2;
       _familySearchHighlight = true;
       _joinPrefillPhone = phone.isNotEmpty
           ? phone.replaceAll(RegExp(r'\D'), '')
@@ -184,38 +188,112 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  List<Map<String, dynamic>> _parseFamilyList(dynamic data) {
+    List list = const [];
+    if (data is Map && data['families'] is List) {
+      list = data['families'] as List;
+    } else if (data is List) {
+      list = data;
+    }
+    return list
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  Future<void> _scrollToFamilySearch() async {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    if (!mounted) return;
+    final ctx = _familySearchKey.currentContext;
+    if (ctx == null) return;
+    await Scrollable.ensureVisible(
+      ctx,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOut,
+      alignment: 0.15,
+    );
+  }
+
   Future<void> _searchFamilies() async {
     final q = _familyQuery.text.trim();
-    if (q.isEmpty) return;
+    if (q.length < 2) {
+      setState(() {
+        _familySearchAttempted = true;
+        _familySearchIsMember = false;
+        _familyResults = const [];
+        _familySearchError = 'Type at least 2 characters to search.';
+      });
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
     setState(() {
       _familySearchLoading = true;
       _familySearchAttempted = true;
+      _familySearchIsMember = false;
+      _familySearchError = null;
       _error = null;
     });
+
     try {
-      final res = await context.read<FamilyApiService>().searchFamilies(q);
-      final data = res.data;
-      List list = const [];
-      if (data is Map && data['families'] is List) {
-        list = data['families'] as List;
-      } else if (data is List) {
-        list = data;
+      final api = context.read<FamilyApiService>();
+      final phone = normalizeLoginIdentifier(q);
+
+      // Phone → membership lookup (families linked to that number).
+      if (isValidIndianMobile(phone)) {
+        final res = await api.lookupFamilyMembership({
+          'contactMethod': 'phone',
+          'phone': phone,
+        });
+        if (!mounted) return;
+        final data = res.data is Map
+            ? Map<String, dynamic>.from(res.data as Map)
+            : <String, dynamic>{};
+        final families = _parseFamilyList(data);
+        final isMember = data['isMember'] == true && families.isNotEmpty;
+        setState(() {
+          _familySearchIsMember = isMember;
+          _familyResults = families;
+          _joinPrefillPhone = phone;
+          if (isMember) {
+            _familySearchError =
+                data['message']?.toString() ??
+                'Already a member of ${families.length} family tree(s). Please sign in.';
+          } else {
+            _familySearchError = data['message']?.toString() ??
+                'This number is not in a family yet. Search by family name to request joining.';
+            _familyResults = const [];
+          }
+        });
+        await _scrollToFamilySearch();
+        return;
       }
+
+      // Name → public family search.
+      final res = await api.searchFamilies(q);
+      if (!mounted) return;
+      final families = _parseFamilyList(res.data);
       setState(() {
-        _familyResults = list
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
+        _familyResults = families;
+        _familySearchIsMember = false;
+        _familySearchError = families.isEmpty
+            ? 'No families found for "$q". Try another name.'
+            : null;
       });
+      await _scrollToFamilySearch();
     } on ApiException catch (e) {
+      if (!mounted) return;
       setState(() {
-        _error = e.message;
+        _familySearchError = e.message;
         _familyResults = const [];
+        _familySearchIsMember = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _familySearchError = e.toString();
         _familyResults = const [];
+        _familySearchIsMember = false;
       });
     } finally {
       if (mounted) setState(() => _familySearchLoading = false);
@@ -228,6 +306,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final result = await showModalBottomSheet<Map<String, String?>>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: AppTheme.canvas,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -297,6 +376,7 @@ class _LoginScreenState extends State<LoginScreen> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: AppTheme.canvas,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -483,7 +563,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 size: 13,
                               ),
                             ),
-                          ] else ...[
+                          ] else if (_tab == 1) ...[
                             FtSectionCard(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -547,7 +627,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             child: Row(
                               children: [
                                 _TabBtn(
-                                  label: 'Find my family',
+                                  label: 'Find family',
                                   selected: _tab == 0,
                                   onTap: () => setState(() => _tab = 0),
                                 ),
@@ -556,11 +636,21 @@ class _LoginScreenState extends State<LoginScreen> {
                                   selected: _tab == 1,
                                   onTap: () => setState(() => _tab = 1),
                                 ),
+                                _TabBtn(
+                                  label: 'Request to join',
+                                  selected: _tab == 2,
+                                  onTap: () => setState(() => _tab = 2),
+                                ),
                               ],
                             ),
                           ),
                           const SizedBox(height: 18),
-                          if (_tab == 1) ..._signInBody() else ..._findBody(),
+                          if (_tab == 0)
+                            ..._findBody()
+                          else if (_tab == 1)
+                            ..._signInBody()
+                          else
+                            ..._joinBody(),
                         ],
                       ),
                     ),
@@ -856,7 +946,40 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ),
       ],
-      const SizedBox(height: 22),
+      const SizedBox(height: 16),
+      TextButton(
+        onPressed: () => setState(() => _tab = 2),
+        child: Text(
+          'Request to join a family',
+          style: AppTheme.body(weight: FontWeight.w700, color: AppTheme.forest),
+        ),
+      ),
+      TextButton(
+        onPressed: () => context.go('/family/register'),
+        child: Text(
+          'Create a new family',
+          style: AppTheme.body(weight: FontWeight.w700, color: AppTheme.forest),
+        ),
+      ),
+      TextButton(
+        onPressed: () => context.go('/family/join'),
+        child: Text(
+          'Have an invite OTP?',
+          style: AppTheme.body(color: AppTheme.muted),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _joinBody() {
+    return [
+      Text('Request to join', style: AppTheme.display(size: 24)),
+      const SizedBox(height: 6),
+      Text(
+        'Search a family, share your details — their admin must approve.',
+        style: AppTheme.body(color: AppTheme.mutedSoft, size: 13),
+      ),
+      const SizedBox(height: 16),
       KeyedSubtree(
         key: _familySearchKey,
         child: AnimatedContainer(
@@ -877,8 +1000,12 @@ class _LoginScreenState extends State<LoginScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Search families to join',
-                style: AppTheme.body(weight: FontWeight.w700),
+                'FIND FAMILY',
+                style: AppTheme.body(
+                  size: 11,
+                  weight: FontWeight.w700,
+                  color: AppTheme.muted,
+                ),
               ),
               const SizedBox(height: 8),
               Row(
@@ -887,24 +1014,42 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: TextField(
                       controller: _familyQuery,
                       focusNode: _familySearchFocus,
-                      decoration:
-                          const InputDecoration(hintText: 'Family name'),
-                      onSubmitted: (_) => _searchFamilies(),
+                      textInputAction: TextInputAction.search,
+                      decoration: const InputDecoration(
+                        hintText: 'Type family name...',
+                        prefixIcon: Icon(Icons.search, size: 20),
+                      ),
+                      onSubmitted: (_) {
+                        if (!_familySearchLoading) _searchFamilies();
+                      },
                     ),
                   ),
                   const SizedBox(width: 8),
-                  IconButton.filled(
-                    style:
-                        IconButton.styleFrom(backgroundColor: AppTheme.forest),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTheme.forest,
+                      foregroundColor: Colors.black,
+                      minimumSize: const Size(88, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                    ),
                     onPressed:
                         _familySearchLoading ? null : _searchFamilies,
-                    icon: _familySearchLoading
+                    child: _familySearchLoading
                         ? const SizedBox(
                             width: 18,
                             height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.black,
+                            ),
                           )
-                        : const Icon(Icons.search, color: Colors.black),
+                        : Text(
+                            'Search',
+                            style: AppTheme.body(
+                              weight: FontWeight.w700,
+                              color: Colors.black,
+                            ),
+                          ),
                   ),
                 ],
               ),
@@ -919,7 +1064,96 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                 )
-              else if (_familySearchAttempted && _familyResults.isEmpty)
+              else if (_familySearchError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: _familySearchIsMember
+                          ? AppTheme.emerald50
+                          : AppTheme.softFill,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: _familySearchIsMember
+                            ? AppTheme.borderSoft
+                            : AppTheme.border,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _familySearchError!,
+                          style: AppTheme.body(size: 13),
+                        ),
+                        if (_familySearchIsMember) ...[
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF1F2A24),
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: () {
+                                final phone = normalizeLoginIdentifier(
+                                  _familyQuery.text,
+                                );
+                                setState(() {
+                                  _email.text = isValidIndianMobile(phone)
+                                      ? phone
+                                      : _familyQuery.text.trim();
+                                  _tab = 1;
+                                });
+                              },
+                              child: const Text('Go to Sign in'),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                )
+              else if (!_familySearchAttempted)
+                Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 28,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.softFill,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: AppTheme.border,
+                        style: BorderStyle.solid,
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        Icon(Icons.park_outlined,
+                            size: 28, color: AppTheme.muted),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Search to find a family',
+                          style: AppTheme.body(weight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Type at least 2 letters, then pick a family to continue.',
+                          textAlign: TextAlign.center,
+                          style:
+                              AppTheme.body(size: 12, color: AppTheme.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else if (_familyResults.isEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
                   child: Text(
@@ -927,40 +1161,82 @@ class _LoginScreenState extends State<LoginScreen> {
                     style: AppTheme.body(size: 12, color: AppTheme.muted),
                   ),
                 ),
-              ..._familyResults.map(
-                (f) => Card(
-                  margin: const EdgeInsets.only(top: 8),
-                  child: ListTile(
-                    title: Text(
-                      f['name']?.toString() ?? 'Family',
-                      style: AppTheme.body(weight: FontWeight.w700),
+              if (_familyResults.isNotEmpty && !_familySearchIsMember) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 12, bottom: 2),
+                  child: Text(
+                    'Results · ${_familyResults.length}',
+                    style: AppTheme.body(
+                      size: 11,
+                      weight: FontWeight.w700,
+                      color: AppTheme.muted,
                     ),
-                    subtitle: Text(f['hometown']?.toString() ?? ''),
-                    trailing: TextButton(
-                      onPressed: () => _joinFamily(f),
-                      child: Text(
-                        'Join',
-                        style: AppTheme.body(
-                          weight: FontWeight.w700,
-                          color: AppTheme.forest,
+                  ),
+                ),
+                ..._familyResults.map(
+                  (f) {
+                    final count = f['memberCount'];
+                    final admin = f['adminName']?.toString();
+                    final subtitleParts = <String>[
+                      if (count != null) '$count members',
+                      if (admin != null && admin.isNotEmpty) 'Admin: $admin',
+                      if ((f['hometown'] ?? '').toString().isNotEmpty)
+                        f['hometown'].toString(),
+                      if ((f['relationship'] ?? '').toString().isNotEmpty)
+                        f['relationship'].toString(),
+                    ];
+                    return Card(
+                      margin: const EdgeInsets.only(top: 8),
+                      child: ListTile(
+                        title: Text(
+                          f['name']?.toString() ?? 'Family',
+                          style: AppTheme.body(weight: FontWeight.w700),
                         ),
+                        subtitle: subtitleParts.isEmpty
+                            ? null
+                            : Text(subtitleParts.join(' · ')),
+                        trailing: TextButton(
+                          onPressed: () => _joinFamily(f),
+                          child: Text(
+                            'Join',
+                            style: AppTheme.body(
+                              weight: FontWeight.w700,
+                              color: AppTheme.forest,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+              if (_familyResults.isNotEmpty && _familySearchIsMember) ...[
+                ..._familyResults.map(
+                  (f) => Card(
+                    margin: const EdgeInsets.only(top: 8),
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: AppTheme.emerald100,
+                        child: Icon(Icons.park, color: AppTheme.forest),
+                      ),
+                      title: Text(
+                        f['name']?.toString() ?? 'Family',
+                        style: AppTheme.body(weight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        (f['relationship']?.toString().isNotEmpty == true)
+                            ? f['relationship'].toString()
+                            : 'Your family',
                       ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
       ),
-      const SizedBox(height: 16),
-      TextButton(
-        onPressed: () => context.go('/family/register'),
-        child: Text(
-          'Create a new family',
-          style: AppTheme.body(weight: FontWeight.w700, color: AppTheme.forest),
-        ),
-      ),
+      const SizedBox(height: 12),
       TextButton(
         onPressed: () => context.go('/family/join'),
         child: Text(
@@ -1040,8 +1316,48 @@ class _JoinFamilySheetState extends State<_JoinFamilySheet> {
     super.initState();
     _name = TextEditingController(text: widget.initialName);
     _email = TextEditingController(text: widget.initialEmail);
-    _phone = TextEditingController(text: widget.initialPhone);
+    final phoneDigits = widget.initialPhone.replaceAll(RegExp(r'\D'), '');
+    _phone = TextEditingController(
+      text: phoneDigits.length > 10 ? phoneDigits.substring(0, 10) : phoneDigits,
+    );
     _message = TextEditingController();
+  }
+
+  InputDecoration _fieldDecoration({
+    required String hint,
+    String? errorText,
+    String? helperText,
+    String? prefixText,
+  }) {
+    return InputDecoration(
+      hintText: hint,
+      errorText: errorText,
+      helperText: helperText,
+      helperMaxLines: 2,
+      prefixText: prefixText,
+      counterText: '',
+      filled: true,
+      fillColor: AppTheme.card,
+      isDense: false,
+      floatingLabelBehavior: FloatingLabelBehavior.never,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: AppTheme.border),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: AppTheme.border),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: AppTheme.accent, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Color(0xFFE11D48)),
+      ),
+    );
   }
 
   @override
@@ -1143,251 +1459,274 @@ class _JoinFamilySheetState extends State<_JoinFamilySheet> {
     final familyName = widget.family['name']?.toString() ?? 'family';
     final adminName = widget.family['adminName']?.toString();
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final maxSheetHeight = MediaQuery.sizeOf(context).height * 0.92;
 
     return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 10, 16, 16 + bottomInset),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppTheme.border,
-                    borderRadius: BorderRadius.circular(999),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxSheetHeight),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 10, 16, 16 + bottomInset),
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppTheme.border,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Join $familyName',
-                style: AppTheme.display(size: 22),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                adminName != null && adminName.isNotEmpty
-                    ? 'Admin: $adminName · they will approve your request'
-                    : 'Family admin will approve your request',
-                style: AppTheme.body(size: 12, color: AppTheme.muted),
-              ),
-              const SizedBox(height: 18),
-              _requiredLabel('Your full name'),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _name,
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(
-                  hintText: 'As you want to appear',
-                  errorText: _nameError,
+                const SizedBox(height: 14),
+                Text(
+                  'Join $familyName',
+                  style: AppTheme.display(size: 22),
                 ),
-                onChanged: (_) {
-                  if (_nameError != null) setState(() => _nameError = null);
-                },
-              ),
-              const SizedBox(height: 14),
-              _requiredLabel('Mobile number'),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _phone,
-                keyboardType: TextInputType.number,
-                textInputAction: TextInputAction.next,
-                maxLength: 10,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(10),
-                ],
-                decoration: InputDecoration(
-                  hintText: '10-digit mobile',
-                  prefixText: '+91 ',
-                  counterText: '',
-                  errorText: _phoneError,
-                  helperText: 'Indian mobile · 10 digits starting with 6–9',
-                  helperMaxLines: 2,
+                const SizedBox(height: 6),
+                Text(
+                  adminName != null && adminName.isNotEmpty
+                      ? 'Admin: $adminName · they will approve your request'
+                      : 'Family admin will approve your request',
+                  style: AppTheme.body(size: 12, color: AppTheme.muted),
                 ),
-                onChanged: _onPhoneChanged,
-              ),
-              const SizedBox(height: 14),
-              _optionalLabel('Email'),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _email,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(
-                  hintText: 'you@email.com',
-                  errorText: _emailError,
+                const SizedBox(height: 8),
+                Text(
+                  '* Required fields',
+                  style: AppTheme.body(
+                    size: 11,
+                    color: const Color(0xFFE11D48),
+                    weight: FontWeight.w600,
+                  ),
                 ),
-                onChanged: (_) {
-                  if (_emailError != null) setState(() => _emailError = null);
-                },
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Your photo',
-                style: AppTheme.body(size: 12, weight: FontWeight.w700),
-              ),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
+                const SizedBox(height: 16),
+                _requiredLabel('Your full name'),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _name,
+                  textInputAction: TextInputAction.next,
+                  decoration: _fieldDecoration(
+                    hint: 'As you want to appear',
+                    errorText: _nameError,
+                  ),
+                  onChanged: (_) {
+                    if (_nameError != null) setState(() => _nameError = null);
+                  },
+                ),
+                const SizedBox(height: 18),
+                _requiredLabel('Mobile number'),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _phone,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.next,
+                  maxLength: 10,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(10),
+                  ],
+                  decoration: _fieldDecoration(
+                    hint: '10-digit mobile',
+                    prefixText: '+91 ',
+                    errorText: _phoneError,
+                    helperText: 'Exactly 10 digits · must start with 6, 7, 8 or 9',
+                  ),
+                  onChanged: _onPhoneChanged,
+                ),
+                const SizedBox(height: 18),
+                _optionalLabel('Email'),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.next,
+                  decoration: _fieldDecoration(
+                    hint: 'you@email.com',
+                    errorText: _emailError,
+                  ),
+                  onChanged: (_) {
+                    if (_emailError != null) {
+                      setState(() => _emailError = null);
+                    }
+                  },
+                ),
+                const SizedBox(height: 18),
+                _optionalLabel('Your photo'),
+                const SizedBox(height: 8),
+                Material(
                   color: AppTheme.softFill,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppTheme.border),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: _pickPhoto,
-                        borderRadius: BorderRadius.circular(12),
-                        child: Ink(
-                          width: 72,
-                          height: 72,
-                          decoration: BoxDecoration(
-                            color: AppTheme.card,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: AppTheme.border,
-                              style: BorderStyle.solid,
-                            ),
-                          ),
-                          child: _photoPath != null
-                              ? ClipRRect(
-                                  borderRadius: BorderRadius.circular(11),
-                                  child: Image.file(
-                                    File(_photoPath!),
-                                    fit: BoxFit.cover,
-                                    width: 72,
-                                    height: 72,
-                                    errorBuilder: (_, __, ___) => Icon(
-                                      Icons.broken_image_outlined,
-                                      color: AppTheme.muted,
-                                    ),
-                                  ),
-                                )
-                              : Icon(
-                                  Icons.add_a_photo_outlined,
-                                  color: AppTheme.muted,
-                                ),
-                        ),
+                  child: InkWell(
+                    onTap: _pickPhoto,
+                    borderRadius: BorderRadius.circular(14),
+                    child: Ink(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppTheme.border),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _photoPath == null
-                                ? 'Tap to add a clear face photo'
-                                : 'Photo ready${_photoBytes != null ? ' · ${(_photoBytes! / 1024).round()} KB' : ''}',
-                            style: AppTheme.body(
-                              size: 12,
-                              weight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'PNG/JPG, max 2MB. Helps the admin recognize you.',
-                            style: AppTheme.body(
-                              size: 11,
-                              color: AppTheme.muted,
-                            ),
-                          ),
-                          if (_photoPath != null) ...[
-                            const SizedBox(height: 6),
-                            Row(
+                      child: _photoPath != null
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                TextButton(
-                                  onPressed: _pickPhoto,
-                                  style: TextButton.styleFrom(
-                                    padding: EdgeInsets.zero,
-                                    minimumSize: Size.zero,
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
+                                ClipRRect(
+                                  borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(13),
                                   ),
-                                  child: Text(
-                                    'Change',
-                                    style: AppTheme.body(
-                                      size: 12,
-                                      weight: FontWeight.w700,
-                                      color: AppTheme.forest,
+                                  child: AspectRatio(
+                                    aspectRatio: 16 / 10,
+                                    child: Image.file(
+                                      File(_photoPath!),
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => ColoredBox(
+                                        color: AppTheme.card,
+                                        child: Icon(
+                                          Icons.broken_image_outlined,
+                                          color: AppTheme.muted,
+                                          size: 36,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 12),
-                                TextButton(
-                                  onPressed: _clearPhoto,
-                                  style: TextButton.styleFrom(
-                                    padding: EdgeInsets.zero,
-                                    minimumSize: Size.zero,
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    10,
+                                    12,
+                                    10,
                                   ),
-                                  child: Text(
-                                    'Remove',
-                                    style: AppTheme.body(
-                                      size: 12,
-                                      weight: FontWeight.w700,
-                                      color: const Color(0xFFE11D48),
-                                    ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          'Photo preview${_photoBytes != null ? ' · ${(_photoBytes! / 1024).round()} KB' : ''}',
+                                          style: AppTheme.body(
+                                            size: 12,
+                                            weight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: _pickPhoto,
+                                        style: TextButton.styleFrom(
+                                          padding: EdgeInsets.zero,
+                                          minimumSize: Size.zero,
+                                          tapTargetSize: MaterialTapTargetSize
+                                              .shrinkWrap,
+                                        ),
+                                        child: Text(
+                                          'Change',
+                                          style: AppTheme.body(
+                                            size: 12,
+                                            weight: FontWeight.w700,
+                                            color: AppTheme.forest,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      TextButton(
+                                        onPressed: _clearPhoto,
+                                        style: TextButton.styleFrom(
+                                          padding: EdgeInsets.zero,
+                                          minimumSize: Size.zero,
+                                          tapTargetSize: MaterialTapTargetSize
+                                              .shrinkWrap,
+                                        ),
+                                        child: Text(
+                                          'Remove',
+                                          style: AppTheme.body(
+                                            size: 12,
+                                            weight: FontWeight.w700,
+                                            color: const Color(0xFFE11D48),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
+                            )
+                          : Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 22,
+                              ),
+                              child: Column(
+                                children: [
+                                  Icon(
+                                    Icons.add_a_photo_outlined,
+                                    size: 32,
+                                    color: AppTheme.muted,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Tap to select a clear face photo',
+                                    style: AppTheme.body(
+                                      size: 13,
+                                      weight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'PNG/JPG · max 2MB · helps admin recognize you',
+                                    textAlign: TextAlign.center,
+                                    style: AppTheme.body(
+                                      size: 11,
+                                      color: AppTheme.muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ],
-                        ],
+                    ),
+                  ),
+                ),
+                if (_photoError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _photoError!,
+                    style: AppTheme.body(
+                      size: 12,
+                      color: const Color(0xFFE11D48),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 18),
+                _optionalLabel('Message to admin'),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _message,
+                  maxLines: 3,
+                  minLines: 2,
+                  textInputAction: TextInputAction.done,
+                  decoration: _fieldDecoration(
+                    hint: 'Who you are / how you know this family',
+                  ),
+                ),
+                const SizedBox(height: 22),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        onPressed: _submit,
+                        child: const Text('Send join request'),
                       ),
                     ),
                   ],
                 ),
-              ),
-              if (_photoError != null) ...[
-                const SizedBox(height: 6),
-                Text(
-                  _photoError!,
-                  style: AppTheme.body(
-                    size: 12,
-                    color: const Color(0xFFE11D48),
-                  ),
-                ),
               ],
-              const SizedBox(height: 14),
-              _optionalLabel('Message to admin'),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _message,
-                maxLines: 2,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  hintText: 'Who you are / how you know this family',
-                ),
-              ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Cancel'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton(
-                      onPressed: _submit,
-                      child: const Text('Send join request'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1428,8 +1767,11 @@ class _OtpPasswordSheetState extends State<_OtpPasswordSheet> {
   bool _obscure = true;
   bool _obscureConfirm = true;
   int _waitSeconds = 0;
+  /// Backend OTP TTL (family OTP flows use 10 minutes).
+  static const int _otpValidMinutes = 10;
   Timer? _waitTimer;
   String? _error;
+  String? _successInfo;
 
   @override
   void initState() {
@@ -1474,6 +1816,7 @@ class _OtpPasswordSheetState extends State<_OtpPasswordSheet> {
     if (_sending || _waitSeconds > 0) return;
     setState(() {
       _error = null;
+      _successInfo = null;
       _sending = true;
     });
     try {
@@ -1489,14 +1832,13 @@ class _OtpPasswordSheetState extends State<_OtpPasswordSheet> {
         final msg = res.data is Map
             ? (res.data['message']?.toString() ?? 'OTP sent to your mobile')
             : 'OTP sent to your mobile';
+        if (!mounted) return;
         setState(() {
           _otpSent = true;
+          _successInfo =
+              '$msg · Valid for $_otpValidMinutes minutes. Check SMS / messages.';
         });
         _startWait(60);
-        if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(msg)));
-        }
       } else {
         final email = _email.text.trim().toLowerCase();
         if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(email)) {
@@ -1508,23 +1850,28 @@ class _OtpPasswordSheetState extends State<_OtpPasswordSheet> {
         final msg = res.data is Map
             ? (res.data['message']?.toString() ?? 'OTP sent to your email')
             : 'OTP sent to your email';
+        if (!mounted) return;
         setState(() {
           _otpSent = true;
+          _successInfo =
+              '$msg · Valid for $_otpValidMinutes minutes. Check your inbox.';
         });
         _startWait(60);
-        if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(msg)));
-        }
       }
     } on ApiException catch (e) {
       final waitMs = e.data is Map ? e.data['waitMs'] : null;
       if (waitMs is num && waitMs > 0) {
         _startWait((waitMs / 1000).ceil());
       }
-      setState(() => _error = e.message);
+      setState(() {
+        _error = e.message;
+        _successInfo = null;
+      });
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() {
+        _error = e.toString();
+        _successInfo = null;
+      });
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -1580,166 +1927,321 @@ class _OtpPasswordSheetState extends State<_OtpPasswordSheet> {
     }
   }
 
+  String get _countdownLabel {
+    final m = (_waitSeconds ~/ 60).toString().padLeft(2, '0');
+    final s = (_waitSeconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final bottomSafe = safeBottomInset(context);
+    final maxH = MediaQuery.sizeOf(context).height * 0.9;
+
     return Padding(
-      padding: EdgeInsets.only(
-        left: 16,
-        right: 16,
-        bottom: MediaQuery.viewInsetsOf(context).bottom + 20,
-        top: 16,
-      ),
-      child: SingleChildScrollView(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxH),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Reset password with OTP', style: AppTheme.display(size: 20)),
-            const SizedBox(height: 12),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(
-                  value: 'phone',
-                  label: Text('Mobile'),
-                  icon: Icon(Icons.smartphone),
-                ),
-                ButtonSegment(
-                  value: 'email',
-                  label: Text('Email'),
-                  icon: Icon(Icons.mail_outline),
-                ),
-              ],
-              selected: {_method},
-              onSelectionChanged: (s) {
-                setState(() {
-                  _method = s.first;
-                  _otpSent = false;
-                  _otp.clear();
-                  _error = null;
-                });
-              },
-            ),
-            const SizedBox(height: 12),
-            if (_method == 'phone')
-              TextField(
-                controller: _phone,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'Mobile',
-                  prefixText: '+91 ',
-                ),
-              )
-            else
-              TextField(
-                controller: _email,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(labelText: 'Email'),
-              ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: (_sending || _waitSeconds > 0) ? null : _sendOtp,
-                child: _sending
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(
-                        _waitSeconds > 0
-                            ? 'Resend OTP in ${_waitSeconds}s'
-                            : _otpSent
-                                ? 'Resend OTP'
-                                : (_method == 'email'
-                                    ? 'Send OTP to email'
-                                    : 'Send OTP to mobile'),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppTheme.border,
+                        borderRadius: BorderRadius.circular(999),
                       ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Reset password with OTP',
+                    style: AppTheme.display(size: 20),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'We will send a 6-digit code. It stays valid for $_otpValidMinutes minutes.',
+                    style: AppTheme.body(size: 12, color: AppTheme.muted),
+                  ),
+                  const SizedBox(height: 14),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(
+                        value: 'phone',
+                        label: Text('Mobile'),
+                        icon: Icon(Icons.smartphone),
+                      ),
+                      ButtonSegment(
+                        value: 'email',
+                        label: Text('Email'),
+                        icon: Icon(Icons.mail_outline),
+                      ),
+                    ],
+                    selected: {_method},
+                    onSelectionChanged: (s) {
+                      setState(() {
+                        _method = s.first;
+                        _otpSent = false;
+                        _otp.clear();
+                        _error = null;
+                        _successInfo = null;
+                        _waitTimer?.cancel();
+                        _waitSeconds = 0;
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  if (_method == 'phone')
+                    TextField(
+                      controller: _phone,
+                      keyboardType: TextInputType.phone,
+                      maxLength: 10,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(10),
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Mobile',
+                        prefixText: '+91 ',
+                        counterText: '',
+                      ),
+                    )
+                  else
+                    TextField(
+                      controller: _email,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(labelText: 'Email'),
+                    ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed:
+                          (_sending || _waitSeconds > 0) ? null : _sendOtp,
+                      child: _sending
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child:
+                                  CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(
+                              _waitSeconds > 0
+                                  ? 'Resend OTP in $_countdownLabel'
+                                  : _otpSent
+                                      ? 'Resend OTP'
+                                      : 'Send OTP',
+                            ),
+                    ),
+                  ),
+                  if (_waitSeconds > 0) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.amber50,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppTheme.amber200),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.timer_outlined,
+                            color: AppTheme.forest,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'You can resend OTP in $_countdownLabel',
+                              style: AppTheme.body(
+                                size: 13,
+                                weight: FontWeight.w700,
+                                color: const Color(0xFF78350F),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (_successInfo != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFECFDF5),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFA7F3D0)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            color: Color(0xFF059669),
+                            size: 22,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _successInfo!,
+                              style: AppTheme.body(
+                                size: 13,
+                                weight: FontWeight.w600,
+                                color: const Color(0xFF065F46),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF1F2),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFFECDD3)),
+                      ),
+                      child: Text(
+                        _error!,
+                        style: AppTheme.body(
+                          size: 13,
+                          weight: FontWeight.w600,
+                          color: const Color(0xFFBE123C),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_otpSent) ...[
+                    const SizedBox(height: 20),
+                    Text(
+                      'Enter OTP & new password',
+                      style: AppTheme.body(
+                        size: 13,
+                        weight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _otp,
+                      keyboardType: TextInputType.number,
+                      maxLength: 6,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        labelText: 'OTP',
+                        hintText: '6-digit code',
+                        counterText: '',
+                      ),
+                      onChanged: (v) {
+                        final digits = v.replaceAll(RegExp(r'\D'), '');
+                        if (digits != v) {
+                          _otp.value = TextEditingValue(
+                            text: digits,
+                            selection: TextSelection.collapsed(
+                              offset: digits.length,
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: _password,
+                      obscureText: _obscure,
+                      textInputAction: TextInputAction.next,
+                      decoration: InputDecoration(
+                        labelText: 'New password',
+                        hintText: 'At least 8 characters',
+                        suffixIcon: IconButton(
+                          onPressed: () =>
+                              setState(() => _obscure = !_obscure),
+                          icon: Icon(
+                            _obscure
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: _confirm,
+                      obscureText: _obscureConfirm,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) {
+                        if (!_saving) _reset();
+                      },
+                      decoration: InputDecoration(
+                        labelText: 'Confirm password',
+                        suffixIcon: IconButton(
+                          onPressed: () => setState(
+                            () => _obscureConfirm = !_obscureConfirm,
+                          ),
+                          icon: Icon(
+                            _obscureConfirm
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                ],
               ),
             ),
-            if (_otpSent) ...[
-              const SizedBox(height: 12),
-              Text(
-                _method == 'email'
-                    ? 'OTP sent to ${_email.text}. Enter code and set your password.'
-                    : 'OTP sent to +91 ${_phone.text}. Enter code and set your password.',
-                style: AppTheme.body(size: 12, color: AppTheme.forest),
+          ),
+          if (_otpSent)
+            Container(
+              width: double.infinity,
+              padding: EdgeInsets.fromLTRB(16, 10, 16, 12 + bottomSafe),
+              decoration: BoxDecoration(
+                color: AppTheme.canvas,
+                border: Border(top: BorderSide(color: AppTheme.borderSoft)),
               ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _otp,
-                keyboardType: TextInputType.number,
-                maxLength: 6,
-                decoration: const InputDecoration(
-                  labelText: 'OTP',
-                  counterText: '',
-                ),
-                onChanged: (v) {
-                  final digits = v.replaceAll(RegExp(r'\D'), '');
-                  if (digits != v) {
-                    _otp.value = TextEditingValue(
-                      text: digits,
-                      selection:
-                          TextSelection.collapsed(offset: digits.length),
-                    );
-                  }
-                },
-              ),
-              TextField(
-                controller: _password,
-                obscureText: _obscure,
-                decoration: InputDecoration(
-                  labelText: 'New password',
-                  hintText: 'At least 8 characters',
-                  suffixIcon: IconButton(
-                    onPressed: () => setState(() => _obscure = !_obscure),
-                    icon: Icon(
-                      _obscure
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                    ),
-                  ),
-                ),
-              ),
-              TextField(
-                controller: _confirm,
-                obscureText: _obscureConfirm,
-                decoration: InputDecoration(
-                  labelText: 'Confirm password',
-                  suffixIcon: IconButton(
-                    onPressed: () =>
-                        setState(() => _obscureConfirm = !_obscureConfirm),
-                    icon: Icon(
-                      _obscureConfirm
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
+              child: SizedBox(
                 width: double.infinity,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFF1F2A24),
                     foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(48),
                   ),
                   onPressed: _saving ? null : _reset,
                   child: _saving
                       ? const SizedBox(
                           width: 18,
                           height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
                         )
-                      : const Text('Verify OTP & set password'),
+                      : const Text('Reset password'),
                 ),
               ),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(_error!, style: const TextStyle(color: Colors.red)),
-            ],
+            )
+          else
+            SizedBox(height: 8 + bottomSafe),
           ],
         ),
       ),
@@ -1782,8 +2284,11 @@ class _TabBtn extends StatelessWidget {
           ),
           child: Text(
             label,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: AppTheme.body(
-              size: 13,
+              size: 11,
               weight: FontWeight.w700,
               color: selected ? AppTheme.ink : AppTheme.muted,
             ),

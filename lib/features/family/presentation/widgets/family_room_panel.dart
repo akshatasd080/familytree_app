@@ -714,47 +714,56 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
                       },
                     ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-          child: Row(
-            children: [
-              SpeechToTextButton(
-                onResult: (text) {
-                  final cur = _draft.text.trim();
-                  _draft.text = cur.isEmpty ? text : '$cur $text';
-                  _draft.selection = TextSelection.collapsed(
-                    offset: _draft.text.length,
-                  );
-                  setState(() {});
-                },
-              ),
-              Expanded(
-                child: TextField(
-                  controller: _draft,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _send(),
-                  decoration: InputDecoration(
-                    hintText: 'Message room…',
-                    isDense: true,
-                    filled: true,
-                    fillColor: AppTheme.tabTrack,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(999),
-                      borderSide: BorderSide.none,
+        SafeArea(
+          top: false,
+          minimum: const EdgeInsets.only(bottom: 8),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              8,
+              6,
+              8,
+              8 + MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: Row(
+              children: [
+                SpeechToTextButton(
+                  onResult: (text) {
+                    final cur = _draft.text.trim();
+                    _draft.text = cur.isEmpty ? text : '$cur $text';
+                    _draft.selection = TextSelection.collapsed(
+                      offset: _draft.text.length,
+                    );
+                    setState(() {});
+                  },
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _draft,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => _send(),
+                    decoration: InputDecoration(
+                      hintText: 'Message room…',
+                      isDense: true,
+                      filled: true,
+                      fillColor: AppTheme.tabTrack,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(999),
+                        borderSide: BorderSide.none,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              IconButton.filled(
-                style: IconButton.styleFrom(
-                  backgroundColor: AppTheme.accentPink,
-                  foregroundColor: Colors.black,
+                const SizedBox(width: 6),
+                IconButton.filled(
+                  style: IconButton.styleFrom(
+                    backgroundColor: AppTheme.accentPink,
+                    foregroundColor: Colors.black,
+                  ),
+                  onPressed: _sending ? null : _send,
+                  icon: const Icon(Icons.send, size: 18),
                 ),
-                onPressed: _sending ? null : _send,
-                icon: const Icon(Icons.send, size: 18),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ],

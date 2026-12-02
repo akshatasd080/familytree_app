@@ -717,7 +717,7 @@ class FamilyGraphViewState extends State<FamilyGraphView> {
             ),
             Positioned(
               left: 10,
-              bottom: 10,
+              bottom: 10 + MediaQuery.viewPaddingOf(context).bottom,
               child: Material(
                 color: theme.cardBg.withValues(alpha: 0.96),
                 elevation: 2,
@@ -751,19 +751,21 @@ class FamilyGraphViewState extends State<FamilyGraphView> {
                 ),
               ),
             ),
-            // Zoom dock — bottom so it never covers the first generation card
+            // Zoom dock — clear of system nav and the right-side chat FAB.
             Positioned(
-              right: 10,
-              bottom: 10,
-              child: Material(
-                color: theme.cardBg.withValues(alpha: 0.96),
-                elevation: 3,
-                borderRadius: BorderRadius.circular(16),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
+              left: 0,
+              right: 0,
+              bottom: 10 + MediaQuery.viewPaddingOf(context).bottom,
+              child: Center(
+                child: Material(
+                  color: theme.cardBg.withValues(alpha: 0.96),
+                  elevation: 3,
+                  borderRadius: BorderRadius.circular(16),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                       IconButton(
                         tooltip: 'Zoom out',
                         visualDensity: VisualDensity.compact,
@@ -808,6 +810,7 @@ class FamilyGraphViewState extends State<FamilyGraphView> {
                         ),
                       ),
                     ],
+                    ),
                   ),
                 ),
               ),

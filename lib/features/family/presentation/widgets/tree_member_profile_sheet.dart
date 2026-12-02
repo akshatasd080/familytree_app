@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../app/theme.dart';
 import '../../../../core/utils/media_url.dart';
+import '../../../../core/utils/safe_bottom.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../../domain/ego_tree.dart';
@@ -942,7 +943,12 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                 ),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    10,
+                    16,
+                    16 + safeBottomInset(context),
+                  ),
                   color: AppTheme.cream,
                   child: Column(
                     children: [
@@ -952,6 +958,8 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                           child: FilledButton.icon(
                             style: FilledButton.styleFrom(
                               backgroundColor: AppTheme.forest,
+                              foregroundColor: Colors.black,
+                              iconColor: Colors.black,
                             ),
                             onPressed: _openEditDetails,
                             icon: const Icon(Icons.edit_outlined),
@@ -969,6 +977,8 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                           child: FilledButton.icon(
                             style: FilledButton.styleFrom(
                               backgroundColor: const Color(0xFF334155),
+                              foregroundColor: Colors.white,
+                              iconColor: Colors.white,
                             ),
                             onPressed: () {
                               Navigator.pop(context);
@@ -986,6 +996,8 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                           child: FilledButton.icon(
                             style: FilledButton.styleFrom(
                               backgroundColor: const Color(0xFF1E293B),
+                              foregroundColor: Colors.white,
+                              iconColor: Colors.white,
                             ),
                             onPressed: () {
                               Navigator.pop(context);

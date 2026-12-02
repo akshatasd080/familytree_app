@@ -88,13 +88,16 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
     super.dispose();
   }
 
-  List<MemberMap> get _memberMaps => (_tree?.members ?? const <FamilyMember>[])
-      .map(_memberToMap)
-      .toList();
+  List<MemberMap> get _allMemberMaps =>
+      (_tree?.members ?? const <FamilyMember>[]).map(_memberToMap).toList();
+
+  List<MemberMap> get _memberMaps =>
+      _scopedMembers.map(_memberToMap).toList();
 
   String? get _myFocusId {
     final user = context.read<AuthProvider>().user;
-    return resolveDefaultFocusUserId(_memberMaps, user?.toJson());
+    // Resolve against the full tree so My Circle focus is stable.
+    return resolveDefaultFocusUserId(_allMemberMaps, user?.toJson());
   }
 
   String? get _focusId => _focusOverrideId ?? _myFocusId;
@@ -163,9 +166,59 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
     }).take(12).toList();
   }
 
+  /// Members visible for the active scope (full family vs logged-in circle).
+  List<FamilyMember> get _scopedMembers {
+    final all = _tree?.members ?? const <FamilyMember>[];
+    if (all.isEmpty || _scope != 'near') return all;
+
+    final focusKey = (_focusId ?? '').toString();
+    if (focusKey.isEmpty) return all;
+
+    String? focusMemberId;
+    for (final m in all) {
+      if (m.id == focusKey || (m.userId ?? '') == focusKey) {
+        focusMemberId = m.id;
+        break;
+      }
+    }
+    if (focusMemberId == null) return all;
+
+    final neighbors = <String, Set<String>>{};
+    for (final edge in _tree?.relationships ?? const <Map<String, dynamic>>[]) {
+      final source = (edge['source'] ?? edge['member_id'] ?? '').toString();
+      final target =
+          (edge['target'] ?? edge['related_member_id'] ?? '').toString();
+      if (source.isEmpty || target.isEmpty) continue;
+      neighbors.putIfAbsent(source, () => <String>{}).add(target);
+      neighbors.putIfAbsent(target, () => <String>{}).add(source);
+    }
+
+    // Match backend nearGraph: connected component within depth 2.
+    final seen = <String>{focusMemberId};
+    var frontier = <String>[focusMemberId];
+    for (var step = 0; step < 2; step++) {
+      final next = <String>[];
+      for (final id in frontier) {
+        for (final n in neighbors[id] ?? const <String>{}) {
+          if (seen.add(n)) next.add(n);
+        }
+      }
+      frontier = next;
+    }
+    return all.where((m) => seen.contains(m.id)).toList();
+  }
+
+  String? _memberIdForUser(String? userId) {
+    if (userId == null || userId.isEmpty) return null;
+    for (final m in _tree?.members ?? const <FamilyMember>[]) {
+      if (m.userId == userId) return m.id;
+    }
+    return null;
+  }
+
   /// Join-approved / loosely linked people not yet placed on the graph.
   List<FamilyMember> get _unplacedMembers {
-    final people = _tree?.members ?? const <FamilyMember>[];
+    final people = _scopedMembers;
     final relationships = _tree?.relationships ?? const <Map<String, dynamic>>[];
     if (people.isEmpty) return const [];
 
@@ -227,15 +280,52 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
   }
 
   List<FamilyMember> get _placedMembers {
-    final all = _tree?.members ?? const <FamilyMember>[];
+    final all = _scopedMembers;
     if (all.isEmpty) return const [];
     final hidden = _unplacedMembers.map((m) => m.id).toSet();
     final placed = all.where((m) => !hidden.contains(m.id)).toList();
-    // Never blank the diagram: if filtering hid everyone (or almost
-    // everyone on a small family), show the full directory list.
-    if (placed.isEmpty) return all;
-    if (all.length <= 3 && placed.length < all.length) return all;
+    // Never blank the diagram for Complete Tree only. My Circle must stay
+    // scoped even if some people are marked unplaced.
+    if (placed.isEmpty) {
+      return _scope == 'near' ? all : (_tree?.members ?? all);
+    }
+    if (_scope != 'near' &&
+        (_tree?.members.length ?? 0) <= 3 &&
+        placed.length < all.length) {
+      return _tree?.members ?? all;
+    }
     return placed;
+  }
+
+  Future<String?> _lookupMyMemberId(
+    FamilyApiService api,
+    String familyId,
+  ) async {
+    final cached = _memberIdForUser(context.read<AuthProvider>().user?.id);
+    if (cached != null) return cached;
+    try {
+      final memRes = await api.listFamilyMembers(familyId);
+      final mdata = memRes.data;
+      List list = const [];
+      if (mdata is Map && mdata['members'] is List) {
+        list = mdata['members'] as List;
+      } else if (mdata is List) {
+        list = mdata;
+      }
+      final myUserId = context.read<AuthProvider>().user?.id;
+      for (final raw in list.whereType<Map>()) {
+        final m = FamilyMember.fromJson(Map<String, dynamic>.from(raw));
+        if (myUserId != null && m.userId == myUserId) return m.id;
+        if (m.isSiteCreator && cached == null) {
+          // keep scanning for exact user match first
+        }
+      }
+      for (final raw in list.whereType<Map>()) {
+        final m = FamilyMember.fromJson(Map<String, dynamic>.from(raw));
+        if (myUserId != null && m.userId == myUserId) return m.id;
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<void> _load() async {
@@ -259,13 +349,33 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
       _error = null;
     });
     try {
-      final res = await api.getFamilyTree(id, params: {'scope': _scope});
+      String? focusMemberId;
+      if (_scope == 'near') {
+        // Prefer explicit focus override, else the logged-in member row id.
+        final override = _focusOverrideId;
+        if (override != null && override.isNotEmpty) {
+          focusMemberId = override;
+          // If override is a userId, map to member id when we can.
+          focusMemberId = _memberIdForUser(override) ?? override;
+        }
+        focusMemberId ??= await _lookupMyMemberId(api, id);
+      }
+
+      final res = await api.getFamilyTree(
+        id,
+        params: {
+          'scope': _scope,
+          if (focusMemberId != null && focusMemberId.isNotEmpty)
+            'memberId': focusMemberId,
+        },
+      );
       final data = res.data is Map
           ? Map<String, dynamic>.from(res.data as Map)
           : <String, dynamic>{};
       var tree = FamilyTreeData.fromJson(data);
-      // Fallback: if tree endpoint returns empty, still show directory members.
-      if (tree.members.isEmpty) {
+      // Fallback to directory ONLY for Complete Tree. My Circle must never
+      // silently expand to the full family when the near graph is empty.
+      if (tree.members.isEmpty && _scope == 'full') {
         try {
           final memRes = await api.listFamilyMembers(id);
           final mdata = memRes.data;
@@ -299,37 +409,47 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
       setState(() {
         _tree = tree;
         _role = tree.role;
-        _ancestorDepth = mathMax(_ancestorDepth, mathMax(filled, 1));
+        _ancestorDepth = _scope == 'near'
+            ? mathMax(filled, 1).clamp(1, 2)
+            : mathMax(_ancestorDepth, mathMax(filled, 1));
         _error = null;
+        // Drop selection if that person is outside the active circle.
+        if (_selected != null &&
+            _scope == 'near' &&
+            tree.members.every((m) => m.id != _selected!.id)) {
+          _selected = null;
+        }
       });
     } catch (e) {
       if (!mounted) return;
-      // Last-resort: members directory so Tree is never a blank page.
-      try {
-        final memRes = await api.listFamilyMembers(id);
-        final mdata = memRes.data;
-        List list = const [];
-        if (mdata is Map && mdata['members'] is List) {
-          list = mdata['members'] as List;
-        } else if (mdata is List) {
-          list = mdata;
-        }
-        final members = list
-            .whereType<Map>()
-            .map((e) => FamilyMember.fromJson(Map<String, dynamic>.from(e)))
-            .toList();
-        if (members.isNotEmpty) {
-          setState(() {
-            _tree = FamilyTreeData(
-              members: members,
-              relationships: const [],
-              role: null,
-            );
-            _error = null;
-          });
-          return;
-        }
-      } catch (_) {}
+      // Last-resort directory fill is Complete Tree only.
+      if (_scope == 'full') {
+        try {
+          final memRes = await api.listFamilyMembers(id);
+          final mdata = memRes.data;
+          List list = const [];
+          if (mdata is Map && mdata['members'] is List) {
+            list = mdata['members'] as List;
+          } else if (mdata is List) {
+            list = mdata;
+          }
+          final members = list
+              .whereType<Map>()
+              .map((e) => FamilyMember.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+          if (members.isNotEmpty) {
+            setState(() {
+              _tree = FamilyTreeData(
+                members: members,
+                relationships: const [],
+                role: null,
+              );
+              _error = null;
+            });
+            return;
+          }
+        } catch (_) {}
+      }
       setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -1017,8 +1137,12 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
                                           if (_selected != null)
                                             Positioned(
                                               left: 12,
-                                              right: 12,
-                                              bottom: 12,
+                                              // Leave room for FamilyChatDock FAB (right:16, ~56 wide).
+                                              right: 80,
+                                              bottom: 12 +
+                                                  MediaQuery.viewPaddingOf(
+                                                    context,
+                                                  ).bottom,
                                               child: _SelectedMemberCard(
                                                 member: _selected!,
                                                 meUserId: auth.user?.id,
@@ -1241,15 +1365,33 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
                                       filled: true,
                                       onLeft: () {
                                         if (_scope == 'full') return;
-                                        setState(() => _scope = 'full');
+                                        setState(() {
+                                          _scope = 'full';
+                                          _selected = null;
+                                        });
                                         _load();
                                       },
                                       onRight: () {
                                         if (_scope == 'near') return;
-                                        setState(() => _scope = 'near');
+                                        setState(() {
+                                          _scope = 'near';
+                                          _focusOverrideId = _myFocusId;
+                                          _ancestorDepth = 1;
+                                          _selected = null;
+                                        });
                                         _load();
                                       },
                                     ),
+                                    if (_scope == 'near') ...[
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        'My Circle shows people within 2 links of you (parents, siblings, partner, children…). Switch to Complete Tree for everyone.',
+                                        style: AppTheme.body(
+                                          size: 11,
+                                          color: AppTheme.muted,
+                                        ),
+                                      ),
+                                    ],
                                     const SizedBox(height: 8),
                                     Stack(
                                       children: [
@@ -2079,41 +2221,63 @@ class _SelectedMemberCard extends StatelessWidget {
                 ),
               ),
             ),
-            if ((member.userId ?? '').isNotEmpty &&
-                member.userId != meUserId &&
-                member.isAlive)
-              IconButton(
-                tooltip: 'Chat',
-                onPressed: onChat,
-                icon: Icon(Icons.chat_bubble, color: AppTheme.accentPink),
-              ),
-            if (isAdmin && member.hasLoginAccount)
-              IconButton(
-                tooltip: 'Show their tree',
-                onPressed: onShowTree,
-                icon: const Icon(Icons.visibility_outlined),
-              ),
-            if (isAdmin &&
-                !member.isOwner &&
-                member.hasLoginAccount &&
-                member.isAlive)
-              IconButton(
-                tooltip: member.isAdmin ? 'Remove admin' : 'Make admin',
-                onPressed: onAdmin,
-                icon: Icon(
-                  member.isAdmin
-                      ? Icons.shield_outlined
-                      : Icons.admin_panel_settings_outlined,
-                  color: const Color(0xFF0369A1),
+            // Keep actions reachable on narrow widths beside the chat FAB.
+            Flexible(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                reverse: true,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if ((member.userId ?? '').isNotEmpty &&
+                        member.userId != meUserId &&
+                        member.isAlive)
+                      IconButton(
+                        tooltip: 'Chat',
+                        onPressed: onChat,
+                        icon: Icon(
+                          Icons.chat_bubble,
+                          color: AppTheme.accentPink,
+                        ),
+                      ),
+                    if (isAdmin && member.hasLoginAccount)
+                      IconButton(
+                        tooltip: 'Show their tree',
+                        onPressed: onShowTree,
+                        icon: const Icon(Icons.visibility_outlined),
+                      ),
+                    if (isAdmin &&
+                        !member.isOwner &&
+                        member.hasLoginAccount &&
+                        member.isAlive)
+                      IconButton(
+                        tooltip:
+                            member.isAdmin ? 'Remove admin' : 'Make admin',
+                        onPressed: onAdmin,
+                        icon: Icon(
+                          member.isAdmin
+                              ? Icons.shield_outlined
+                              : Icons.admin_panel_settings_outlined,
+                          color: const Color(0xFF0369A1),
+                        ),
+                      ),
+                    if (canAdd)
+                      IconButton(
+                        tooltip: 'Add relative',
+                        onPressed: onAdd,
+                        icon: const Icon(
+                          Icons.add_circle,
+                          color: Color(0xFF059669),
+                        ),
+                      ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: onClose,
+                    ),
+                  ],
                 ),
               ),
-            if (canAdd)
-              IconButton(
-                tooltip: 'Add relative',
-                onPressed: onAdd,
-                icon: const Icon(Icons.add_circle, color: Color(0xFF059669)),
-              ),
-            IconButton(icon: const Icon(Icons.close), onPressed: onClose),
+            ),
           ],
         ),
       ),

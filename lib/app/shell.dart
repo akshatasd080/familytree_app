@@ -141,15 +141,34 @@ class _AppShellState extends State<AppShell> {
               ),
             if (wide) VerticalDivider(width: 1, color: AppTheme.borderSoft),
             Expanded(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  KeyedSubtree(
-                    key: ValueKey(themeKey),
-                    child: widget.child,
-                  ),
-                  if (!mustChange) const FamilyNoticePopup(),
-                ],
+              // Lift every shell screen above the system nav / gesture bar.
+              // Descendants see bottom padding as 0 so their own
+              // `16 + padding.bottom` FABs don't double-inset.
+              child: Builder(
+                builder: (context) {
+                  final bottom = MediaQuery.viewPaddingOf(context).bottom;
+                  return MediaQuery.removeViewPadding(
+                    context: context,
+                    removeBottom: true,
+                    child: MediaQuery.removePadding(
+                      context: context,
+                      removeBottom: true,
+                      child: Padding(
+                        padding: EdgeInsets.only(bottom: bottom),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            KeyedSubtree(
+                              key: ValueKey(themeKey),
+                              child: widget.child,
+                            ),
+                            if (!mustChange) const FamilyNoticePopup(),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
           ],

@@ -2,74 +2,74 @@ import '../data/models/family_models.dart';
 import 'ego_tree.dart' show MemberMap;
 import 'family_graph_layout.dart';
 
-const _hindi = <String, ({String roman, String hi})>{
-  'you': (roman: 'Aap', hi: 'आप'),
-  'father': (roman: 'Papa', hi: 'पापा'),
-  'mother': (roman: 'Maa', hi: 'माँ'),
-  'parent': (roman: 'Parent', hi: 'अभिभावक'),
-  'son': (roman: 'Beta', hi: 'बेटा'),
-  'daughter': (roman: 'Beti', hi: 'बेटी'),
-  'child': (roman: 'Child', hi: 'बच्चा'),
-  'brother': (roman: 'Bhai', hi: 'भाई'),
-  'sister': (roman: 'Behen', hi: 'बहन'),
-  'sibling': (roman: 'Sibling', hi: 'भाई-बहन'),
-  'husband': (roman: 'Pati', hi: 'पति'),
-  'wife': (roman: 'Patni', hi: 'पत्नी'),
-  'spouse': (roman: 'Spouse', hi: 'जीवनसाथी'),
-  'grandfather': (roman: 'Dada / Nana', hi: 'दादा / नाना'),
-  'grandmother': (roman: 'Dadi / Nani', hi: 'दादी / नानी'),
-  'grandparent': (roman: 'Grandparent', hi: 'दादा-दादी'),
-  'grandson': (roman: 'Pota / Nawasa', hi: 'पोता / नवासा'),
-  'granddaughter': (roman: 'Poti / Nawasi', hi: 'पोती / नवासी'),
-  'grandchild': (roman: 'Grandchild', hi: 'पोता-पोती'),
-  'uncle': (roman: 'Chacha / Mama', hi: 'चाचा / मामा'),
-  'aunt': (roman: 'Bua / Mami', hi: 'बुआ / मामी'),
-  'uncle / aunt': (roman: 'Uncle / Aunt', hi: 'चाचा / बुआ'),
-  'nephew': (roman: 'Bhatija', hi: 'भतीजा'),
-  'niece': (roman: 'Bhatiji', hi: 'भतीजी'),
-  'nephew / niece': (roman: 'Nephew / Niece', hi: 'भतीजा / भतीजी'),
-  'cousin': (roman: 'Cousin', hi: 'चचेरा भाई / चचेरी बहन'),
-  'cousin-in-law': (roman: 'Cousin-in-law', hi: 'साला / साली'),
-  'brother-in-law': (roman: 'Brother-in-law', hi: 'साला / जीजा'),
-  'sister-in-law': (roman: 'Sister-in-law', hi: 'साली / भाभी'),
-  'sibling-in-law': (roman: 'Sibling-in-law', hi: 'साला / साली'),
-  'father-in-law': (roman: 'Father-in-law', hi: 'ससुर'),
-  'mother-in-law': (roman: 'Mother-in-law', hi: 'सास'),
-  'parent-in-law': (roman: 'Parent-in-law', hi: 'ससुर / सास'),
-  'son-in-law': (roman: 'Son-in-law', hi: 'दामाद'),
-  'daughter-in-law': (roman: 'Daughter-in-law', hi: 'बहू'),
-  'child-in-law': (roman: 'Child-in-law', hi: 'दामाद / बहू'),
-  'great-grandfather': (roman: 'Great-grandfather', hi: 'परदादा'),
-  'great-grandmother': (roman: 'Great-grandmother', hi: 'परदादी'),
-  'great-grandparent': (roman: 'Great-grandparent', hi: 'परदादा / परदादी'),
-  'great-uncle': (roman: 'Great-uncle', hi: 'ताऊ / मामा'),
-  'great-aunt': (roman: 'Great-aunt', hi: 'ताई / बुआ'),
-  'great-uncle / aunt': (roman: 'Great-uncle / aunt', hi: 'ताऊ / ताई'),
-  'relative': (roman: 'Relative', hi: 'रिश्तेदार'),
+/// Hindi (Devanagari) only — no Hinglish/romanized forms.
+const _hindi = <String, String>{
+  'you': 'आप',
+  'father': 'पापा',
+  'mother': 'माँ',
+  'parent': 'अभिभावक',
+  'son': 'बेटा',
+  'daughter': 'बेटी',
+  'child': 'बच्चा',
+  'brother': 'भाई',
+  'sister': 'बहन',
+  'sibling': 'भाई-बहन',
+  'husband': 'पति',
+  'wife': 'पत्नी',
+  'spouse': 'जीवनसाथी',
+  'grandfather': 'दादा / नाना',
+  'grandmother': 'दादी / नानी',
+  'grandparent': 'दादा-दादी',
+  'grandson': 'पोता / नवासा',
+  'granddaughter': 'पोती / नवासी',
+  'grandchild': 'पोता-पोती',
+  'uncle': 'चाचा / मामा',
+  'aunt': 'बुआ / मामी',
+  'uncle / aunt': 'चाचा / बुआ',
+  'nephew': 'भतीजा',
+  'niece': 'भतीजी',
+  'nephew / niece': 'भतीजा / भतीजी',
+  'cousin': 'चचेरा भाई / चचेरी बहन',
+  'cousin-in-law': 'साला / साली',
+  'brother-in-law': 'साला / जीजा',
+  'sister-in-law': 'साली / भाभी',
+  'sibling-in-law': 'साला / साली',
+  'father-in-law': 'ससुर',
+  'mother-in-law': 'सास',
+  'parent-in-law': 'ससुर / सास',
+  'son-in-law': 'दामाद',
+  'daughter-in-law': 'बहू',
+  'child-in-law': 'दामाद / बहू',
+  'great-grandfather': 'परदादा',
+  'great-grandmother': 'परदादी',
+  'great-grandparent': 'परदादा / परदादी',
+  'great-uncle': 'ताऊ / मामा',
+  'great-aunt': 'ताई / बुआ',
+  'great-uncle / aunt': 'ताऊ / ताई',
+  'relative': 'रिश्तेदार',
 };
 
 String _normalizeLabel(String? label) => (label ?? '')
     .trim()
     .toLowerCase()
-    .replaceAll(RegExp(r'[–—]'), '-');
+    .replaceAll(RegExp(r'[–—]'), '-')
+    // Drop legacy Hinglish suffix e.g. "Son (Beta)" → "son"
+    .replaceAll(RegExp(r'\s*\([^)]*\)\s*$'), '');
 
-({String roman, String hi})? hindiForRelation(String? label) =>
+/// Strip legacy "English (Hinglish)" wrappers from display labels.
+String englishRelationLabel(String? label) {
+  final raw = (label ?? 'Relative').trim();
+  if (raw.isEmpty) return 'Relative';
+  return raw.replaceAll(RegExp(r'\s*\([^)]*\)\s*$'), '').trim();
+}
+
+String? hindiForRelation(String? label) =>
     _hindi[_normalizeLabel(label)];
 
-({String title, String hindi, String roman}) formatRelationTitle(String? label) {
-  final base = (label ?? 'Relative').trim().isEmpty
-      ? 'Relative'
-      : (label ?? 'Relative').trim();
+({String title, String hindi}) formatRelationTitle(String? label) {
+  final base = englishRelationLabel(label);
   final hi = hindiForRelation(base);
-  // English title only — match web relationshipFinder.js (no "Brother (Bhai)").
-  if (hi == null) {
-    return (title: base, hindi: '', roman: '');
-  }
-  return (
-    title: base,
-    hindi: hi.hi,
-    roman: '',
-  );
+  return (title: base, hindi: hi ?? '');
 }
 
 MemberMap _memberToMap(FamilyMember m) => {
@@ -197,7 +197,6 @@ class RelationshipFindResult {
     this.label,
     this.title,
     this.hindi,
-    this.roman,
     this.from,
     this.to,
     this.path = const [],
@@ -211,7 +210,6 @@ class RelationshipFindResult {
   final String? label;
   final String? title;
   final String? hindi;
-  final String? roman;
   final FamilyMember? from;
   final FamilyMember? to;
   final List<FamilyMember> path;
@@ -269,10 +267,9 @@ RelationshipFindResult findRelationshipBetween(
 
   return RelationshipFindResult(
     ok: true,
-    label: label,
+    label: englishRelationLabel(label),
     title: titled.title,
     hindi: titled.hindi,
-    roman: titled.roman,
     from: byId[from],
     to: byId[to],
     path: path,

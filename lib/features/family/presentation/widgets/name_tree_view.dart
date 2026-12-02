@@ -1,6 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../core/utils/safe_bottom.dart';
 import '../../data/models/family_models.dart';
 import '../../domain/root_tree_forest.dart';
 import '../../domain/tree_themes.dart';
@@ -17,6 +20,7 @@ int _maxDepthOf(List<RootTreeNode> nodes, [int depth = 1]) {
 }
 
 /// Classic org-chart style: name-only boxes + generation collapse.
+/// Spouses are two separate tappable boxes (web NameTreeView parity).
 class NameTreeView extends StatefulWidget {
   const NameTreeView({
     super.key,
@@ -41,6 +45,12 @@ class NameTreeView extends StatefulWidget {
 
 class _NameTreeViewState extends State<NameTreeView> {
   final Set<int> _closedGens = <int>{};
+  final TransformationController _tx = TransformationController();
+  final GlobalKey _contentKey = GlobalKey();
+  Size _viewport = Size.zero;
+  Size _content = Size.zero;
+  bool _userAdjustedZoom = false;
+  String? _fitSignature;
 
   List<RootTreeNode> get _forest =>
       buildRootForest(widget.members, widget.relationships);
@@ -57,7 +67,32 @@ class _NameTreeViewState extends State<NameTreeView> {
 
   int get _people => countForestPeople(_forest);
 
-  void _expandAll() => setState(() => _closedGens.clear());
+  double get _zoom {
+    final m = _tx.value.getMaxScaleOnAxis();
+    return m.isFinite && m > 0 ? m : 1.0;
+  }
+
+  @override
+  void dispose() {
+    _tx.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant NameTreeView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.members != widget.members ||
+        oldWidget.relationships != widget.relationships) {
+      _userAdjustedZoom = false;
+      _fitSignature = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _measureAndFit());
+    }
+  }
+
+  void _expandAll() {
+    setState(() => _closedGens.clear());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureAndFit());
+  }
 
   void _collapseAll() {
     setState(() {
@@ -65,6 +100,7 @@ class _NameTreeViewState extends State<NameTreeView> {
         ..clear()
         ..addAll({for (var d = 1; d < _treeDepth; d++) d});
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureAndFit());
   }
 
   void _toggleGen(int gen) {
@@ -75,6 +111,7 @@ class _NameTreeViewState extends State<NameTreeView> {
         _closedGens.add(gen);
       }
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureAndFit());
   }
 
   void _select(String id) {
@@ -90,6 +127,62 @@ class _NameTreeViewState extends State<NameTreeView> {
     return bands[index % bands.length];
   }
 
+  void _measureAndFit({bool force = false}) {
+    final box = _contentKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final next = box.size;
+    if (next.width <= 0 || next.height <= 0) return;
+    if ((next.width - _content.width).abs() > 0.5 ||
+        (next.height - _content.height).abs() > 0.5) {
+      _content = next;
+    }
+    _fitToViewport(force: force);
+  }
+
+  void _fitToViewport({bool force = false}) {
+    if (_viewport == Size.zero || _content == Size.zero) return;
+    if (_userAdjustedZoom && !force) return;
+
+    final signature =
+        '${widget.members.length}_${_content.width.round()}_${_viewport.width.round()}_${_viewport.height.round()}_${_closedGens.length}';
+    if (!force && _fitSignature == signature) return;
+    _fitSignature = signature;
+    _userAdjustedZoom = false;
+
+    final isPhone = _viewport.width < 700;
+    final pad = isPhone ? 16.0 : 28.0;
+    final sx = (_viewport.width - pad * 2) / math.max(_content.width, 1);
+    final sy = (_viewport.height - pad * 2) / math.max(_content.height, 1);
+    final fitAll = math.min(sx, sy);
+    final scale = fitAll.clamp(0.35, isPhone ? 1.35 : 1.5).toDouble();
+
+    final dx = (_viewport.width - _content.width * scale) / 2;
+    final dy = (_viewport.height - _content.height * scale) / 2;
+    _tx.value = Matrix4.identity()
+      ..translateByDouble(dx, dy, 0, 1)
+      ..scaleByDouble(scale, scale, scale, 1);
+    if (mounted) setState(() {});
+  }
+
+  void _setZoom(double next) {
+    if (_viewport == Size.zero) return;
+    final target = next.clamp(0.35, 2.5).toDouble();
+    final current = _zoom;
+    if (current <= 0 || (target - current).abs() < 0.001) return;
+
+    final factor = target / current;
+    final focal = Offset(_viewport.width / 2, _viewport.height / 2);
+    final before = _tx.toScene(focal);
+    final scaled = _tx.value.clone()
+      ..scaleByDouble(factor, factor, factor, 1);
+    _tx.value = scaled;
+    final after = _tx.toScene(focal);
+    _tx.value = scaled.clone()
+      ..translateByDouble(before.dx - after.dx, before.dy - after.dy, 0, 1);
+    _userAdjustedZoom = true;
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final forest = _forest;
@@ -98,6 +191,17 @@ class _NameTreeViewState extends State<NameTreeView> {
       for (var d = 1; d < depth; d++) d,
     ];
     if (genButtons.isEmpty && depth >= 1) genButtons.add(1);
+
+    final lineColor =
+        widget.theme?.lines.parent ?? const Color(0xFF64748B);
+    final spouseLine =
+        widget.theme?.lines.spouse ?? const Color(0xFFE11D48);
+    final boxBg = widget.theme?.cardBg ?? Colors.white;
+    final boxBorder =
+        widget.theme?.cardBorder ?? const Color(0xFFCBD5E1);
+    final boxText = widget.theme?.cardText ?? const Color(0xFF0F172A);
+    final boxMuted =
+        widget.theme?.cardMuted ?? const Color(0xFF64748B);
 
     if (forest.isEmpty) {
       return Center(
@@ -179,7 +283,7 @@ class _NameTreeViewState extends State<NameTreeView> {
           ),
           Expanded(
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(
                   width: 84,
@@ -236,33 +340,131 @@ class _NameTreeViewState extends State<NameTreeView> {
                   ),
                 ),
                 Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(12, 20, 24, 40),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final next = Size(
+                        constraints.maxWidth,
+                        constraints.maxHeight,
+                      );
+                      if ((next.width - _viewport.width).abs() > 0.5 ||
+                          (next.height - _viewport.height).abs() > 0.5) {
+                        _viewport = next;
+                        WidgetsBinding.instance
+                            .addPostFrameCallback((_) => _measureAndFit());
+                      }
+                      return Stack(
                         children: [
-                          for (final root in forest)
-                            _NameNode(
-                              node: root,
-                              depth: 1,
-                              selectedId: widget.selectedId,
-                              closedGens: _closedGens,
-                              onSelect: _select,
-                              lineColor: widget.theme?.lines.parent ??
-                                  const Color(0xFF64748B),
-                              boxBg: widget.theme?.cardBg ?? Colors.white,
-                              boxBorder: widget.theme?.cardBorder ??
-                                  const Color(0xFFCBD5E1),
-                              boxText: widget.theme?.cardText ??
-                                  const Color(0xFF0F172A),
-                              boxMuted: widget.theme?.cardMuted ??
-                                  const Color(0xFF64748B),
+                          InteractiveViewer(
+                            transformationController: _tx,
+                            constrained: false,
+                            boundaryMargin: const EdgeInsets.all(200),
+                            minScale: 0.35,
+                            maxScale: 2.5,
+                            onInteractionStart: (_) {
+                              _userAdjustedZoom = true;
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 24, 32, 72),
+                              child: KeyedSubtree(
+                                key: _contentKey,
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (final root in forest)
+                                      _NameNode(
+                                        node: root,
+                                        depth: 1,
+                                        selectedId: widget.selectedId,
+                                        closedGens: _closedGens,
+                                        onSelect: _select,
+                                        lineColor: lineColor,
+                                        spouseLine: spouseLine,
+                                        boxBg: boxBg,
+                                        boxBorder: boxBorder,
+                                        boxText: boxText,
+                                        boxMuted: boxMuted,
+                                      ),
+                                  ],
+                                ),
+                              ),
                             ),
+                          ),
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 8 + safeBottomInset(context),
+                            child: Center(
+                              child: Material(
+                                color: (widget.theme?.cardBg ?? Colors.white)
+                                    .withValues(alpha: 0.96),
+                                elevation: 3,
+                                borderRadius: BorderRadius.circular(16),
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 2),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        tooltip: 'Zoom out',
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () => _setZoom(_zoom - 0.15),
+                                        icon: Icon(
+                                          Icons.remove,
+                                          size: 18,
+                                          color: boxText,
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: 44,
+                                        child: Text(
+                                          '${(_zoom * 100).round()}%',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: boxText,
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Zoom in',
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () => _setZoom(_zoom + 0.15),
+                                        icon: Icon(
+                                          Icons.add,
+                                          size: 18,
+                                          color: boxText,
+                                        ),
+                                      ),
+                                      Container(
+                                        width: 1,
+                                        height: 26,
+                                        color: boxBorder,
+                                      ),
+                                      TextButton(
+                                        onPressed: () {
+                                          _userAdjustedZoom = false;
+                                          _measureAndFit(force: true);
+                                        },
+                                        child: Text(
+                                          'Fit',
+                                          style: AppTheme.body(
+                                            size: 11,
+                                            weight: FontWeight.w700,
+                                            color: AppTheme.forest,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 ),
               ],
@@ -282,6 +484,7 @@ class _NameNode extends StatelessWidget {
     required this.closedGens,
     required this.onSelect,
     required this.lineColor,
+    required this.spouseLine,
     required this.boxBg,
     required this.boxBorder,
     required this.boxText,
@@ -294,6 +497,7 @@ class _NameNode extends StatelessWidget {
   final Set<int> closedGens;
   final ValueChanged<String> onSelect;
   final Color lineColor;
+  final Color spouseLine;
   final Color boxBg;
   final Color boxBorder;
   final Color boxText;
@@ -303,22 +507,54 @@ class _NameNode extends StatelessWidget {
   Widget build(BuildContext context) {
     final collapsed = closedGens.contains(depth);
     final showKids = node.children.isNotEmpty && !collapsed;
-    final selected = node.id == selectedId;
+    final hasSpouse =
+        (node.spouseId ?? '').isNotEmpty && (node.spouse ?? '').trim().isNotEmpty;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Column(
         children: [
-          _NameBox(
-            name: node.name,
-            spouse: node.spouse,
-            selected: selected,
-            onTap: () => onSelect(node.id),
-            bg: boxBg,
-            border: selected ? AppTheme.forest : boxBorder,
-            text: boxText,
-            muted: boxMuted,
-          ),
+          if (hasSpouse)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _NameBox(
+                  name: node.name,
+                  selected: node.id == selectedId,
+                  onTap: () => onSelect(node.id),
+                  bg: boxBg,
+                  border: node.id == selectedId ? AppTheme.forest : boxBorder,
+                  text: boxText,
+                ),
+                Container(
+                  width: 18,
+                  height: 3,
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: spouseLine,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+                _NameBox(
+                  name: node.spouse!,
+                  selected: node.spouseId == selectedId,
+                  onTap: () => onSelect(node.spouseId!),
+                  bg: boxBg,
+                  border:
+                      node.spouseId == selectedId ? AppTheme.forest : boxBorder,
+                  text: boxText,
+                ),
+              ],
+            )
+          else
+            _NameBox(
+              name: node.name,
+              selected: node.id == selectedId,
+              onTap: () => onSelect(node.id),
+              bg: boxBg,
+              border: node.id == selectedId ? AppTheme.forest : boxBorder,
+              text: boxText,
+            ),
           if (showKids) ...[
             Container(width: 2, height: 20, color: lineColor),
             IntrinsicWidth(
@@ -342,6 +578,7 @@ class _NameNode extends StatelessWidget {
                               closedGens: closedGens,
                               onSelect: onSelect,
                               lineColor: lineColor,
+                              spouseLine: spouseLine,
                               boxBg: boxBg,
                               boxBorder: boxBorder,
                               boxText: boxText,
@@ -377,18 +614,14 @@ class _NameBox extends StatelessWidget {
     required this.bg,
     required this.border,
     required this.text,
-    required this.muted,
-    this.spouse,
   });
 
   final String name;
-  final String? spouse;
   final bool selected;
   final VoidCallback onTap;
   final Color bg;
   final Color border;
   final Color text;
-  final Color muted;
 
   @override
   Widget build(BuildContext context) {
@@ -399,7 +632,7 @@ class _NameBox extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
         child: Container(
-          constraints: const BoxConstraints(minWidth: 96, maxWidth: 160),
+          constraints: const BoxConstraints(minWidth: 96, maxWidth: 148),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
@@ -415,35 +648,17 @@ class _NameBox extends StatelessWidget {
               ),
             ],
           ),
-          child: Column(
-            children: [
-              Text(
-                name,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  color: text,
-                  height: 1.2,
-                ),
-              ),
-              if ((spouse ?? '').trim().isNotEmpty) ...[
-                const SizedBox(height: 3),
-                Text(
-                  '& $spouse',
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: muted,
-                  ),
-                ),
-              ],
-            ],
+          child: Text(
+            name,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+              color: text,
+              height: 1.2,
+            ),
           ),
         ),
       ),

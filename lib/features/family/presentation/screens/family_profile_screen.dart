@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -190,34 +192,110 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
                 children: [
                   Text('New post', style: AppTheme.display(size: 20)),
                   const SizedBox(height: 12),
-                  InkWell(
-                    onTap: () async {
-                      final file = await ImagePicker().pickImage(
-                        source: ImageSource.gallery,
-                        imageQuality: 85,
-                      );
-                      if (file != null) setLocal(() => path = file.path);
-                    },
+                  Material(
+                    color: AppTheme.forest.withValues(alpha: 0.06),
                     borderRadius: BorderRadius.circular(14),
-                    child: Container(
-                      height: 140,
-                      width: double.infinity,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: AppTheme.forest.withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: AppTheme.forest.withValues(alpha: 0.22),
+                    child: InkWell(
+                      onTap: () async {
+                        final file = await ImagePicker().pickImage(
+                          source: ImageSource.gallery,
+                          imageQuality: 85,
+                        );
+                        if (file != null) setLocal(() => path = file.path);
+                      },
+                      borderRadius: BorderRadius.circular(14),
+                      child: Ink(
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: AppTheme.forest.withValues(alpha: 0.22),
+                          ),
                         ),
-                      ),
-                      child: Text(
-                        path == null
-                            ? 'Tap to choose photo'
-                            : 'Photo selected ✓',
-                        style: AppTheme.body(
-                          weight: FontWeight.w700,
-                          color: AppTheme.forest,
-                        ),
+                        child: path == null
+                            ? SizedBox(
+                                height: 140,
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.add_photo_alternate_outlined,
+                                      size: 32,
+                                      color: AppTheme.forest,
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Tap to choose photo',
+                                      style: AppTheme.body(
+                                        weight: FontWeight.w700,
+                                        color: AppTheme.forest,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: const BorderRadius.vertical(
+                                      top: Radius.circular(13),
+                                    ),
+                                    child: AspectRatio(
+                                      aspectRatio: 4 / 3,
+                                      child: Image.file(
+                                        File(path!),
+                                        fit: BoxFit.contain,
+                                        errorBuilder: (_, __, ___) =>
+                                            ColoredBox(
+                                          color: AppTheme.softFill,
+                                          child: Icon(
+                                            Icons.broken_image_outlined,
+                                            color: AppTheme.muted,
+                                            size: 36,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      12,
+                                      8,
+                                      8,
+                                      8,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            'Photo ready · tap to change',
+                                            style: AppTheme.body(
+                                              size: 12,
+                                              weight: FontWeight.w700,
+                                              color: AppTheme.forest,
+                                            ),
+                                          ),
+                                        ),
+                                        TextButton(
+                                          onPressed: () =>
+                                              setLocal(() => path = null),
+                                          style: TextButton.styleFrom(
+                                            foregroundColor:
+                                                const Color(0xFFE11D48),
+                                            padding: EdgeInsets.zero,
+                                            minimumSize: Size.zero,
+                                            tapTargetSize:
+                                                MaterialTapTargetSize
+                                                    .shrinkWrap,
+                                          ),
+                                          child: const Text('Remove'),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                       ),
                     ),
                   ),
@@ -465,6 +543,8 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
       } else if (data is List) {
         list = data;
       }
+      // Profile grid is photo-only (Instagram-style). Feeling/text-only posts
+      // stay on the feed and must not appear as emoji tiles here.
       final posts = list
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
@@ -475,7 +555,8 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
                     e['uploadedBy'] ??
                     '')
                 .toString();
-            return author.isEmpty || author == userId;
+            if (author.isNotEmpty && author != userId) return false;
+            return _postImageUrl(e) != null;
           })
           .toList();
       if (!mounted) return;
@@ -585,10 +666,45 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
     }
   }
 
+  Future<ImageSource?> _chooseAvatarSource() {
+    return showModalBottomSheet<ImageSource>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: AppTheme.canvas,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.photo_library_outlined, color: AppTheme.forest),
+              title: Text(
+                'Upload from gallery',
+                style: AppTheme.body(weight: FontWeight.w600),
+              ),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+            ),
+            ListTile(
+              leading: Icon(Icons.photo_camera_outlined, color: AppTheme.forest),
+              title: Text(
+                'Take a photo',
+                style: AppTheme.body(weight: FontWeight.w600),
+              ),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _pickAvatar() async {
+    final source = await _chooseAvatarSource();
+    if (source == null || !mounted) return;
     final file = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
+      source: source,
       imageQuality: 85,
+      preferredCameraDevice: CameraDevice.front,
     );
     if (file == null) return;
     try {
@@ -597,6 +713,7 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
         maxBytes: kMaxAvatarBytes,
         allowedExt: kImageUploadExts,
       );
+      if (!mounted) return;
       await context.read<FamilyApiService>().uploadMyFamilyAvatar(file.path);
       _load();
     } catch (e) {
@@ -838,7 +955,6 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
             itemBuilder: (_, i) {
               final item = _posts[i];
               final src = _postImageUrl(item);
-              final caption = (item['caption'] ?? '').toString().trim();
               final comments = _commentsOf(item).length;
               final likes = _likes(item);
               return InkWell(
@@ -860,17 +976,10 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
                     else
                       Container(
                         color: AppTheme.forest.withValues(alpha: 0.1),
-                        padding: const EdgeInsets.all(8),
                         alignment: Alignment.center,
-                        child: Text(
-                          caption.isEmpty ? 'Post' : caption,
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: AppTheme.body(
-                            size: 11,
-                            weight: FontWeight.w700,
-                          ),
+                        child: Icon(
+                          Icons.image_outlined,
+                          color: AppTheme.forest.withValues(alpha: 0.45),
                         ),
                       ),
                     if (likes > 0 || comments > 0)
@@ -1278,12 +1387,38 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
                           value: _dob,
                           onTap: () => _pickDate(marriage: false),
                         ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Privacy applies only to date of birth — not marriage date.',
+                          style: AppTheme.body(size: 10, color: AppTheme.muted),
+                        ),
                       ],
                     ),
-                    right: _DateField(
-                      label: 'Marriage date',
-                      value: _marriage,
-                      onTap: () => _pickDate(marriage: true),
+                    right: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: SizedBox(
+                            height: 32,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'Marriage date',
+                                style: AppTheme.body(
+                                  size: 13,
+                                  weight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        _DateField(
+                          label: 'Marriage date',
+                          value: _marriage,
+                          onTap: () => _pickDate(marriage: true),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -1522,14 +1657,25 @@ class _DateField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InputDecorator(
-      decoration: InputDecoration(labelText: label),
+    return Material(
+      color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        child: Text(
-          value ?? 'Select',
-          style: AppTheme.body(
-            color: value == null ? AppTheme.muted : AppTheme.ink,
+        borderRadius: BorderRadius.circular(12),
+        child: InputDecorator(
+          decoration: InputDecoration(
+            labelText: label,
+            suffixIcon: Icon(
+              Icons.calendar_today_outlined,
+              size: 18,
+              color: AppTheme.forest,
+            ),
+          ),
+          child: Text(
+            value ?? 'Select',
+            style: AppTheme.body(
+              color: value == null ? AppTheme.muted : AppTheme.ink,
+            ),
           ),
         ),
       ),

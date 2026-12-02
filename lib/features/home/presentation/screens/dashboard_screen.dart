@@ -407,17 +407,27 @@ class _DashboardScreenState extends State<DashboardScreen>
     final family = session.current;
     final wide = MediaQuery.sizeOf(context).width >= 840;
     final canOpenDrawer = !wide && Scaffold.maybeOf(context)?.hasDrawer == true;
-    final firstName = (auth.user?.name ?? 'there').split(' ').first;
+    final meMember = _members.cast<FamilyMember?>().firstWhere(
+          (m) => m?.userId == auth.user?.id,
+          orElse: () => null,
+        );
+    // Prefer full display name (member profile / auth) — never clip to first token.
+    final fullName = () {
+      final fromMember = (meMember?.name ?? '').trim();
+      if (fromMember.isNotEmpty) return fromMember;
+      final fromAuth = (auth.user?.name ?? '').trim();
+      if (fromAuth.isNotEmpty) return fromAuth;
+      return 'there';
+    }();
     final userAvatar = mediaUrl(
-      _members
-          .cast<FamilyMember?>()
-          .firstWhere(
-            (m) =>
-                m?.userId == auth.user?.id ||
-                _norm(m?.relationship) == 'sitecreator',
-            orElse: () => null,
-          )
-          ?.avatar,
+      meMember?.avatar ??
+          _members
+              .cast<FamilyMember?>()
+              .firstWhere(
+                (m) => _norm(m?.relationship) == 'sitecreator',
+                orElse: () => null,
+              )
+              ?.avatar,
     );
 
     return Material(
@@ -540,7 +550,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                                 ),
                               ),
                             _WelcomeHero(
-                              userName: firstName,
+                              userName: fullName,
                               polaroidUrl: userAvatar,
                             ),
                             if (_invites.isNotEmpty) ...[
@@ -690,9 +700,21 @@ class _WelcomeHero extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        'Welcome back, $userName 👋',
+                        'Welcome back 👋',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        style: AppTheme.body(
+                          size: 13,
+                          weight: FontWeight.w600,
+                          color: Colors.white.withValues(alpha: 0.92),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        userName.isEmpty ? 'Family member' : userName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        softWrap: true,
                         style: AppTheme.display(
                           size: 20,
                           color: Colors.white,

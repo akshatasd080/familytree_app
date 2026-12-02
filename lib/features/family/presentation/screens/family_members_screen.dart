@@ -10,7 +10,6 @@ import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../providers/family_providers.dart';
-import '../widgets/add_relative_sheet.dart';
 import '../widgets/member_preview_sheet.dart';
 
 class FamilyMembersScreen extends StatefulWidget {
@@ -228,135 +227,6 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
     }
   }
 
-  Future<void> _addMember() async {
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add family member'),
-        content: const Text('Is this person living or a memorial entry?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'memorial'),
-            child: const Text('Memorial'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, 'living'),
-            child: const Text('Living'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || choice == null) return;
-    if (choice == 'memorial') {
-      await _addMemorialMember();
-      return;
-    }
-    final familyId = context.read<FamilySessionProvider>().familyId;
-    if (familyId == null || _members.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Add someone to the tree first')),
-      );
-      return;
-    }
-    final auth = context.read<AuthProvider>();
-    final meUserId = auth.user?.id;
-    FamilyMember relatedTo = _members.first;
-    for (final m in _members) {
-      if (meUserId != null && m.userId == meUserId) {
-        relatedTo = m;
-        break;
-      }
-      if (m.isOwner || m.isSiteCreator) relatedTo = m;
-    }
-    final ok = await showAddRelativeSheet(
-      context: context,
-      familyId: familyId,
-      members: _members,
-      relatedTo: relatedTo,
-      relationship: 'Relative',
-      gender: 'male',
-      focusUserId: relatedTo.userId ?? relatedTo.id,
-    );
-    if (ok && mounted) await _load();
-  }
-
-  Future<void> _addMemorialMember() async {
-    final familyId = context.read<FamilySessionProvider>().familyId;
-    if (familyId == null) return;
-    final nameCtrl = TextEditingController();
-    final relCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add memorial member'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'Memorial member — only name is required. No email or OTP.',
-              style: AppTheme.body(size: 12, color: AppTheme.muted),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: nameCtrl,
-              autofocus: true,
-              decoration: const InputDecoration(labelText: 'Name'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: relCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Relationship (optional)',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Add member'),
-          ),
-        ],
-      ),
-    );
-    final name = nameCtrl.text.trim();
-    final relationship = relCtrl.text.trim();
-    nameCtrl.dispose();
-    relCtrl.dispose();
-    if (ok != true || !mounted) return;
-    if (name.length < 2) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a valid name')),
-      );
-      return;
-    }
-    try {
-      await context.read<FamilyApiService>().addFamilyMemberWithOtp(familyId, {
-        'name': name,
-        if (relationship.isNotEmpty) 'relationship': relationship,
-        'isAlive': false,
-        'profileInfo': {
-          'isAlive': false,
-        },
-      });
-      if (!mounted) return;
-      setState(() => _membersTab = 'memorial');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Memorial member added')),
-      );
-      await _load();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not add member: $e')),
-      );
-    }
-  }
-
   Future<void> _markMemorial(FamilyMember member) async {
     final familyId = context.read<FamilySessionProvider>().familyId;
     if (familyId == null) return;
@@ -563,15 +433,6 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
           icon: Icon(Icons.refresh_rounded, color: AppTheme.ink),
         ),
       ],
-      floatingActionButton: _isAdmin
-          ? FloatingActionButton.extended(
-              onPressed: _loading ? null : _addMember,
-              backgroundColor: AppTheme.forest,
-              foregroundColor: Colors.white,
-              icon: const Icon(Icons.person_add_alt_1_rounded),
-              label: const Text('Add'),
-            )
-          : null,
       body: ResponsiveBody(
         child: _loading
             ? const Center(child: CircularProgressIndicator())
@@ -595,7 +456,12 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
                 : RefreshIndicator(
                     onRefresh: _load,
                     child: ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        8,
+                        16,
+                        24 + MediaQuery.viewPaddingOf(context).bottom,
+                      ),
                       children: [
                         if (_myInvites.isNotEmpty) ...[
                           Container(

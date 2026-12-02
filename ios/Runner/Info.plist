@@ -49,6 +49,10 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Family Tree uses the camera so you can take a profile photo.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Family Tree uses your photo library so you can choose a profile photo.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Family Tree uses the microphone for chat speech-to-text.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

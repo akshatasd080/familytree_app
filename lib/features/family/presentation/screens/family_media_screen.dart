@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -589,34 +591,109 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
                 children: [
                   Text('New post', style: AppTheme.display(size: 20)),
                   const SizedBox(height: 12),
-                  InkWell(
-                    onTap: () async {
-                      final file = await ImagePicker().pickImage(
-                        source: ImageSource.gallery,
-                        imageQuality: 85,
-                      );
-                      if (file != null) setLocal(() => path = file.path);
-                    },
+                  Material(
+                    color: AppTheme.forest.withValues(alpha: 0.06),
                     borderRadius: BorderRadius.circular(14),
-                    child: Container(
-                      height: 120,
-                      width: double.infinity,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: AppTheme.forest.withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: AppTheme.forest.withValues(alpha: 0.22),
+                    child: InkWell(
+                      onTap: () async {
+                        final file = await ImagePicker().pickImage(
+                          source: ImageSource.gallery,
+                          imageQuality: 85,
+                        );
+                        if (file != null) setLocal(() => path = file.path);
+                      },
+                      borderRadius: BorderRadius.circular(14),
+                      child: Ink(
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: AppTheme.forest.withValues(alpha: 0.22),
+                          ),
                         ),
-                      ),
-                      child: Text(
-                        path == null
-                            ? 'Tap to choose photo (optional)'
-                            : 'Photo selected',
-                        style: AppTheme.body(
-                          weight: FontWeight.w700,
-                          color: AppTheme.forest,
-                        ),
+                        child: path == null
+                            ? SizedBox(
+                                height: 140,
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.add_photo_alternate_outlined,
+                                      size: 32,
+                                      color: AppTheme.forest,
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Tap to choose photo (optional)',
+                                      style: AppTheme.body(
+                                        weight: FontWeight.w700,
+                                        color: AppTheme.forest,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: const BorderRadius.vertical(
+                                      top: Radius.circular(13),
+                                    ),
+                                    child: AspectRatio(
+                                      aspectRatio: 4 / 3,
+                                      child: Image.file(
+                                        File(path!),
+                                        fit: BoxFit.contain,
+                                        errorBuilder: (_, __, ___) => ColoredBox(
+                                          color: AppTheme.softFill,
+                                          child: Icon(
+                                            Icons.broken_image_outlined,
+                                            color: AppTheme.muted,
+                                            size: 36,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      12,
+                                      8,
+                                      8,
+                                      8,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            'Photo ready · tap to change',
+                                            style: AppTheme.body(
+                                              size: 12,
+                                              weight: FontWeight.w700,
+                                              color: AppTheme.forest,
+                                            ),
+                                          ),
+                                        ),
+                                        TextButton(
+                                          onPressed: () =>
+                                              setLocal(() => path = null),
+                                          style: TextButton.styleFrom(
+                                            foregroundColor:
+                                                const Color(0xFFE11D48),
+                                            padding: EdgeInsets.zero,
+                                            minimumSize: Size.zero,
+                                            tapTargetSize:
+                                                MaterialTapTargetSize
+                                                    .shrinkWrap,
+                                          ),
+                                          child: const Text('Remove'),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                       ),
                     ),
                   ),
@@ -1318,22 +1395,32 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
                 GestureDetector(
                   onDoubleTap: () => _toggleLike(item),
                   onTap: () => _openPost(item),
-                  child: AspectRatio(
-                    aspectRatio: 1,
+                  // Match web feed: full image with object-contain (no square crop).
+                  child: Container(
+                    width: double.infinity,
+                    constraints: BoxConstraints(
+                      maxHeight: context.isPhone ? 360 : 420,
+                    ),
+                    color: AppTheme.softFill,
+                    alignment: Alignment.center,
                     child: CachedNetworkImage(
                       imageUrl: url,
-                      fit: BoxFit.cover,
+                      fit: BoxFit.contain,
                       width: double.infinity,
-                      placeholder: (_, __) => Container(
-                        color: AppTheme.tabTrack,
-                        alignment: Alignment.center,
-                        child: const CircularProgressIndicator(strokeWidth: 2),
+                      placeholder: (_, __) => const SizedBox(
+                        height: 180,
+                        child: Center(
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
                       ),
-                      errorWidget: (_, __, ___) => Container(
-                        color: AppTheme.tabTrack,
-                        alignment: Alignment.center,
-                        child: Icon(Icons.broken_image_outlined,
-                            color: AppTheme.muted),
+                      errorWidget: (_, __, ___) => SizedBox(
+                        height: 160,
+                        child: Center(
+                          child: Icon(
+                            Icons.broken_image_outlined,
+                            color: AppTheme.muted,
+                          ),
+                        ),
                       ),
                     ),
                   ),

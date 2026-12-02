@@ -746,60 +746,69 @@ class FamilyChatPanelState extends State<FamilyChatPanel> {
                       },
                     ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-          child: Row(
-            children: [
-              SpeechToTextButton(
-                onResult: (text) {
-                  final cur = _draft.text.trim();
-                  _draft.text = cur.isEmpty ? text : '$cur $text';
-                  _draft.selection = TextSelection.collapsed(
-                    offset: _draft.text.length,
-                  );
-                  setState(() {});
-                },
-              ),
-              Expanded(
-                child: TextField(
-                  controller: _draft,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _send(),
-                  decoration: InputDecoration(
-                    hintText: 'Message…',
-                    isDense: true,
-                    filled: true,
-                    fillColor: AppTheme.tabTrack,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(999),
-                      borderSide: BorderSide.none,
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
+        SafeArea(
+          top: false,
+          minimum: const EdgeInsets.only(bottom: 8),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              8,
+              6,
+              8,
+              8 + MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: Row(
+              children: [
+                SpeechToTextButton(
+                  onResult: (text) {
+                    final cur = _draft.text.trim();
+                    _draft.text = cur.isEmpty ? text : '$cur $text';
+                    _draft.selection = TextSelection.collapsed(
+                      offset: _draft.text.length,
+                    );
+                    setState(() {});
+                  },
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _draft,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => _send(),
+                    decoration: InputDecoration(
+                      hintText: 'Message…',
+                      isDense: true,
+                      filled: true,
+                      fillColor: AppTheme.tabTrack,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(999),
+                        borderSide: BorderSide.none,
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              IconButton.filled(
-                style: IconButton.styleFrom(
-                  backgroundColor: AppTheme.forest,
-                  foregroundColor: Colors.white,
+                const SizedBox(width: 6),
+                IconButton.filled(
+                  style: IconButton.styleFrom(
+                    backgroundColor: AppTheme.forest,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: _sending ? null : _send,
+                  icon: _sending
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.send_rounded, size: 18),
                 ),
-                onPressed: _sending ? null : _send,
-                icon: _sending
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.send_rounded, size: 18),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ],
@@ -856,10 +865,11 @@ class _FamilyChatDockState extends State<FamilyChatDock> {
 
   @override
   Widget build(BuildContext context) {
+    final bottomSafe = MediaQuery.viewPaddingOf(context).bottom;
     if (_mode == FamilyChatDockMode.closed) {
       return Positioned(
         right: 16,
-        bottom: 16,
+        bottom: 16 + bottomSafe,
         child: FloatingActionButton(
           heroTag: 'family_chat_fab',
           backgroundColor: AppTheme.accentPink,
@@ -873,7 +883,7 @@ class _FamilyChatDockState extends State<FamilyChatDock> {
     final expanded = _mode == FamilyChatDockMode.expanded;
     return Positioned(
       right: 12,
-      bottom: 12,
+      bottom: 12 + bottomSafe,
       child: Material(
         elevation: 12,
         borderRadius: BorderRadius.circular(18),

@@ -299,6 +299,15 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
                               ),
                               const SizedBox(height: 8),
                               Text(
+                                'English',
+                                style: AppTheme.body(
+                                  size: 10,
+                                  weight: FontWeight.w700,
+                                  color: AppTheme.muted,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
                                 _result!.title ?? _result!.label ?? 'Relative',
                                 style: AppTheme.display(
                                   size: 22,
@@ -307,7 +316,16 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
                                 textAlign: TextAlign.center,
                               ),
                               if ((_result!.hindi ?? '').isNotEmpty) ...[
-                                const SizedBox(height: 6),
+                                const SizedBox(height: 10),
+                                Text(
+                                  'हिंदी',
+                                  style: AppTheme.body(
+                                    size: 10,
+                                    weight: FontWeight.w700,
+                                    color: AppTheme.muted,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
                                 Text(
                                   _result!.hindi!,
                                   style: AppTheme.body(
@@ -315,6 +333,7 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
                                     weight: FontWeight.w700,
                                     color: AppTheme.forest,
                                   ),
+                                  textAlign: TextAlign.center,
                                 ),
                               ],
                               if (_result!.degrees != null) ...[

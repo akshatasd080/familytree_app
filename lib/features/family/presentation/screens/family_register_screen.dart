@@ -44,7 +44,8 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
     }
-    context.go('/family/verify-otp', extra: {
+    // push (not go) so Verify OTP can pop back here with form state intact
+    context.push('/family/verify-otp', extra: {
       'name': _name.text.trim(),
       'familyName': _familyName.text.trim(),
       'gender': _gender,
