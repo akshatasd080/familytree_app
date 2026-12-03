@@ -129,6 +129,30 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _signIn() async {
+    final rawId = _email.text.trim();
+    final password = _password.text;
+    if (rawId.isEmpty) {
+      setState(() => _error = 'Enter email or 10-digit mobile');
+      return;
+    }
+    if (password.isEmpty) {
+      setState(() => _error = 'Enter your password');
+      return;
+    }
+    if (looksLikePhoneInput(rawId)) {
+      final phone = normalizeLoginIdentifier(rawId);
+      if (!isValidIndianMobile(phone)) {
+        setState(
+          () => _error =
+              'Enter a valid 10-digit mobile (starts with 6, 7, 8 or 9)',
+        );
+        return;
+      }
+    } else if (!rawId.contains('@')) {
+      setState(() => _error = 'Enter a valid email or 10-digit mobile');
+      return;
+    }
+
     setState(() {
       _signingIn = true;
       _error = null;
@@ -138,7 +162,7 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       await context.read<AuthProvider>().login(
             email: _email.text,
-            password: _password.text,
+            password: password,
           );
       if (mounted) context.go('/family/media');
     } on ApiException catch (e) {
@@ -155,6 +179,21 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _lookup() async {
+    final usePhone = _checkPhone.text.trim().isNotEmpty;
+    if (usePhone) {
+      final phone = normalizeLoginIdentifier(_checkPhone.text);
+      if (!isValidIndianMobile(phone)) {
+        setState(
+          () => _error =
+              'Enter a valid 10-digit mobile (starts with 6, 7, 8 or 9)',
+        );
+        return;
+      }
+    } else if (_checkEmail.text.trim().isEmpty) {
+      setState(() => _error = 'Enter mobile number or email');
+      return;
+    }
+
     setState(() {
       _lookupLoading = true;
       _lookupResult = null;
@@ -162,7 +201,6 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       final api = context.read<FamilyApiService>();
-      final usePhone = _checkPhone.text.trim().isNotEmpty;
       final payload = usePhone
           ? {
               'contactMethod': 'phone',
@@ -730,9 +768,16 @@ class _LoginScreenState extends State<LoginScreen> {
       const SizedBox(height: 6),
       TextField(
         controller: _email,
+        keyboardType: TextInputType.emailAddress,
+        textInputAction: TextInputAction.next,
+        inputFormatters: [EmailOrMobileInputFormatter()],
         decoration: const InputDecoration(
           hintText: 'you@email.com or 10-digit mobile',
+          helperText: 'Mobile: exactly 10 digits (starts with 6–9)',
         ),
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
       ),
       const SizedBox(height: 12),
       Text('Password',
@@ -821,11 +866,32 @@ class _LoginScreenState extends State<LoginScreen> {
         Text(_error!, style: AppTheme.body(color: Colors.red, size: 13)),
       TextField(
         controller: _checkPhone,
-        keyboardType: TextInputType.phone,
+        keyboardType: TextInputType.number,
+        textInputAction: TextInputAction.next,
+        maxLength: 10,
+        maxLengthEnforcement: MaxLengthEnforcement.enforced,
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(10),
+        ],
         decoration: const InputDecoration(
           labelText: 'Mobile number',
+          hintText: '10-digit mobile',
           prefixIcon: Icon(Icons.smartphone),
+          helperText: 'Exactly 10 digits · starts with 6–9',
+          counterText: '',
         ),
+        onChanged: (v) {
+          final digits = v.replaceAll(RegExp(r'\D'), '');
+          final clipped = digits.length > 10 ? digits.substring(0, 10) : digits;
+          if (clipped != v) {
+            _checkPhone.value = TextEditingValue(
+              text: clipped,
+              selection: TextSelection.collapsed(offset: clipped.length),
+            );
+          }
+          if (_error != null) setState(() => _error = null);
+        },
       ),
       const SizedBox(height: 10),
       TextField(
@@ -1575,17 +1641,24 @@ class _JoinFamilySheetState extends State<_JoinFamilySheet> {
                                   borderRadius: const BorderRadius.vertical(
                                     top: Radius.circular(13),
                                   ),
-                                  child: AspectRatio(
-                                    aspectRatio: 16 / 10,
-                                    child: Image.file(
-                                      File(_photoPath!),
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => ColoredBox(
-                                        color: AppTheme.card,
-                                        child: Icon(
-                                          Icons.broken_image_outlined,
-                                          color: AppTheme.muted,
-                                          size: 36,
+                                  child: ColoredBox(
+                                    color: AppTheme.card,
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        minHeight: 160,
+                                        maxHeight: 320,
+                                      ),
+                                      child: Image.file(
+                                        File(_photoPath!),
+                                        width: double.infinity,
+                                        fit: BoxFit.contain,
+                                        errorBuilder: (_, __, ___) => SizedBox(
+                                          height: 160,
+                                          child: Icon(
+                                            Icons.broken_image_outlined,
+                                            color: AppTheme.muted,
+                                            size: 36,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -2043,41 +2116,6 @@ class _OtpPasswordSheetState extends State<_OtpPasswordSheet> {
                             ),
                     ),
                   ),
-                  if (_waitSeconds > 0) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppTheme.amber50,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppTheme.amber200),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.timer_outlined,
-                            color: AppTheme.forest,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'You can resend OTP in $_countdownLabel',
-                              style: AppTheme.body(
-                                size: 13,
-                                weight: FontWeight.w700,
-                                color: const Color(0xFF78350F),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
                   if (_successInfo != null) ...[
                     const SizedBox(height: 12),
                     Container(

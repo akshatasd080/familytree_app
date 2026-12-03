@@ -311,6 +311,143 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
     }
   }
 
+  String _memberStatusLabel(Map<String, dynamic> m) {
+    if (m['isOwner'] == true) return 'Owner';
+    final status = (m['status'] ?? '').toString().toLowerCase();
+    if (status == 'pending') return 'Pending';
+    if (status == 'declined') return 'Declined';
+    if (status == 'joined') return 'Joined';
+    return status.isEmpty ? 'Member' : status;
+  }
+
+  Color _memberStatusColor(Map<String, dynamic> m) {
+    if (m['isOwner'] == true) return const Color(0xFF6D28D9);
+    final status = (m['status'] ?? '').toString().toLowerCase();
+    if (status == 'pending') return const Color(0xFFB45309);
+    if (status == 'declined') return const Color(0xFFE11D48);
+    return AppTheme.forest;
+  }
+
+  Future<void> _showRoomMembers() async {
+    final members = List<Map<String, dynamic>>.from(_roomMembers);
+    members.sort((a, b) {
+      final aOwner = a['isOwner'] == true ? 0 : 1;
+      final bOwner = b['isOwner'] == true ? 0 : 1;
+      if (aOwner != bOwner) return aOwner - bOwner;
+      final aPending =
+          (a['status'] ?? '').toString().toLowerCase() == 'pending' ? 1 : 0;
+      final bPending =
+          (b['status'] ?? '').toString().toLowerCase() == 'pending' ? 1 : 0;
+      if (aPending != bPending) return aPending - bPending;
+      return (a['name'] ?? '')
+          .toString()
+          .toLowerCase()
+          .compareTo((b['name'] ?? '').toString().toLowerCase());
+    });
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: AppTheme.canvas,
+      builder: (ctx) {
+        final maxH = MediaQuery.sizeOf(ctx).height * 0.7;
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxH),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Room members',
+                  style: AppTheme.display(size: 20),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  members.isEmpty
+                      ? 'No members to show yet'
+                      : '${members.length} in this room',
+                  style: AppTheme.body(size: 12, color: AppTheme.muted),
+                ),
+                const SizedBox(height: 12),
+                if (members.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Invite family to join this room.',
+                      style: AppTheme.body(color: AppTheme.muted),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: members.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, i) {
+                        final m = members[i];
+                        final name = (m['name'] ?? 'Member').toString();
+                        final avatar = (m['avatar'] ?? '').toString();
+                        final statusLabel = _memberStatusLabel(m);
+                        final statusColor = _memberStatusColor(m);
+                        final initial = name.trim().isNotEmpty
+                            ? name.trim()[0].toUpperCase()
+                            : '?';
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: CircleAvatar(
+                            radius: 20,
+                            backgroundColor: AppTheme.softFill,
+                            backgroundImage: avatar.isNotEmpty
+                                ? NetworkImage(avatar)
+                                : null,
+                            child: avatar.isEmpty
+                                ? Text(
+                                    initial,
+                                    style: AppTheme.body(
+                                      weight: FontWeight.w700,
+                                      color: AppTheme.ink,
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          title: Text(
+                            name,
+                            style: AppTheme.body(weight: FontWeight.w700),
+                          ),
+                          trailing: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: statusColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              statusLabel,
+                              style: AppTheme.body(
+                                size: 11,
+                                weight: FontWeight.w700,
+                                color: statusColor,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _inviteMembers() async {
     final roomId = (_openRoom?['id'] ?? '').toString();
     if (roomId.isEmpty) return;
@@ -623,6 +760,11 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
                 ),
               ),
               IconButton(
+                tooltip: 'Members',
+                onPressed: _showRoomMembers,
+                icon: const Icon(Icons.groups_outlined),
+              ),
+              IconButton(
                 tooltip: 'Invite',
                 onPressed: _inviteMembers,
                 icon: const Icon(Icons.person_add_alt_1_outlined),
@@ -801,6 +943,24 @@ class _CreateRoomSheetState extends State<_CreateRoomSheet> {
     super.dispose();
   }
 
+  bool get _allSelected {
+    if (widget.members.isEmpty) return false;
+    return widget.members.every((m) => _picked.contains(m.userId));
+  }
+
+  void _toggleSelectAll() {
+    setState(() {
+      if (_allSelected) {
+        _picked.clear();
+      } else {
+        for (final m in widget.members) {
+          final id = m.userId;
+          if (id != null) _picked.add(id);
+        }
+      }
+    });
+  }
+
   void _submit() {
     final name = _name.text.trim();
     if (name.isEmpty) {
@@ -865,13 +1025,37 @@ class _CreateRoomSheetState extends State<_CreateRoomSheet> {
               ),
             ),
             const SizedBox(height: 14),
-            Text(
-              'Add family — they join after they accept',
-              style: AppTheme.body(
-                size: 12,
-                weight: FontWeight.w700,
-                color: AppTheme.muted,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Add family — they join after they accept',
+                    style: AppTheme.body(
+                      size: 12,
+                      weight: FontWeight.w700,
+                      color: AppTheme.muted,
+                    ),
+                  ),
+                ),
+                if (widget.members.isNotEmpty)
+                  TextButton(
+                    onPressed: _toggleSelectAll,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      foregroundColor: AppTheme.accentPink,
+                    ),
+                    child: Text(
+                      _allSelected ? 'Deselect all' : 'Select all',
+                      style: AppTheme.body(
+                        size: 12,
+                        weight: FontWeight.w700,
+                        color: AppTheme.accentPink,
+                      ),
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(height: 6),
             if (widget.members.isEmpty)
