@@ -341,10 +341,7 @@ class _FamilyVerifyOtpScreenState extends State<FamilyVerifyOtpScreen> {
                 controller: _phone,
                 keyboardType: TextInputType.phone,
                 textInputAction: TextInputAction.next,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(10),
-                ],
+                inputFormatters: indianMobileInputFormatters,
                 onChanged: _onContactEdited,
                 decoration: const InputDecoration(
                   labelText: 'Mobile number',

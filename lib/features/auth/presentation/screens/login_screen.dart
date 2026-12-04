@@ -870,10 +870,7 @@ class _LoginScreenState extends State<LoginScreen> {
         textInputAction: TextInputAction.next,
         maxLength: 10,
         maxLengthEnforcement: MaxLengthEnforcement.enforced,
-        inputFormatters: [
-          FilteringTextInputFormatter.digitsOnly,
-          LengthLimitingTextInputFormatter(10),
-        ],
+        inputFormatters: indianMobileInputFormatters,
         decoration: const InputDecoration(
           labelText: 'Mobile number',
           hintText: '10-digit mobile',
@@ -881,15 +878,7 @@ class _LoginScreenState extends State<LoginScreen> {
           helperText: 'Exactly 10 digits',
           counterText: '',
         ),
-        onChanged: (v) {
-          final digits = v.replaceAll(RegExp(r'\D'), '');
-          final clipped = digits.length > 10 ? digits.substring(0, 10) : digits;
-          if (clipped != v) {
-            _checkPhone.value = TextEditingValue(
-              text: clipped,
-              selection: TextSelection.collapsed(offset: clipped.length),
-            );
-          }
+        onChanged: (_) {
           if (_error != null) setState(() => _error = null);
         },
       ),
@@ -1436,14 +1425,9 @@ class _JoinFamilySheetState extends State<_JoinFamilySheet> {
   }
 
   void _onPhoneChanged(String v) {
-    final digits = v.replaceAll(RegExp(r'\D'), '');
-    final clipped = digits.length > 10 ? digits.substring(0, 10) : digits;
-    if (clipped != v) {
-      _phone.value = TextEditingValue(
-        text: clipped,
-        selection: TextSelection.collapsed(offset: clipped.length),
-      );
-    }
+    // Formatters already keep digits + caret; do not rewrite controller here
+    // or the cursor jumps to the end on mid-number edits.
+    final clipped = v.replaceAll(RegExp(r'\D'), '');
     setState(() {
       if (clipped.isEmpty) {
         _phoneError = null;
@@ -1590,10 +1574,7 @@ class _JoinFamilySheetState extends State<_JoinFamilySheet> {
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.next,
                   maxLength: 10,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(10),
-                  ],
+                  inputFormatters: indianMobileInputFormatters,
                   decoration: _fieldDecoration(
                     hint: '10-digit mobile',
                     prefixText: '+91 ',
@@ -2078,10 +2059,7 @@ class _OtpPasswordSheetState extends State<_OtpPasswordSheet> {
                       controller: _phone,
                       keyboardType: TextInputType.phone,
                       maxLength: 10,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(10),
-                      ],
+                      inputFormatters: indianMobileInputFormatters,
                       decoration: const InputDecoration(
                         labelText: 'Mobile',
                         prefixText: '+91 ',
@@ -2189,17 +2167,7 @@ class _OtpPasswordSheetState extends State<_OtpPasswordSheet> {
                         hintText: '6-digit code',
                         counterText: '',
                       ),
-                      onChanged: (v) {
-                        final digits = v.replaceAll(RegExp(r'\D'), '');
-                        if (digits != v) {
-                          _otp.value = TextEditingValue(
-                            text: digits,
-                            selection: TextSelection.collapsed(
-                              offset: digits.length,
-                            ),
-                          );
-                        }
-                      },
+                      inputFormatters: otpDigitInputFormatters(maxLength: 6),
                     ),
                     const SizedBox(height: 16),
                     TextField(

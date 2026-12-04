@@ -31,11 +31,53 @@ bool looksLikePhoneInput(String raw) {
   return RegExp(r'^[\d\s+\-()]+$').hasMatch(t);
 }
 
-/// Digits-only, max 10 — for dedicated mobile fields.
+/// Strip non-digits / clip length while keeping the caret on the same digit.
+/// Fixes mid-number edits jumping the cursor to the end.
+TextEditingValue digitsOnlyClippedEditingValue(
+  TextEditingValue value, {
+  int maxLength = 10,
+}) {
+  final text = value.text;
+  final selEnd = value.selection.isValid
+      ? value.selection.extentOffset.clamp(0, text.length)
+      : text.length;
+  final digitsBeforeCursor =
+      text.substring(0, selEnd).replaceAll(RegExp(r'\D'), '');
+  var digits = text.replaceAll(RegExp(r'\D'), '');
+  if (digits.length > maxLength) {
+    digits = digits.substring(0, maxLength);
+  }
+  final offset = digitsBeforeCursor.length.clamp(0, digits.length);
+  return TextEditingValue(
+    text: digits,
+    selection: TextSelection.collapsed(offset: offset),
+    composing: TextRange.empty,
+  );
+}
+
+/// Digits-only, max 10 — for dedicated mobile fields (cursor-safe).
 List<TextInputFormatter> get indianMobileInputFormatters => [
-      FilteringTextInputFormatter.digitsOnly,
-      LengthLimitingTextInputFormatter(10),
+      _DigitsOnlyMaxLengthFormatter(10),
     ];
+
+/// Digits-only OTP / short codes (cursor-safe).
+List<TextInputFormatter> otpDigitInputFormatters({int maxLength = 6}) => [
+      _DigitsOnlyMaxLengthFormatter(maxLength),
+    ];
+
+class _DigitsOnlyMaxLengthFormatter extends TextInputFormatter {
+  _DigitsOnlyMaxLengthFormatter(this.maxLength);
+
+  final int maxLength;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    return digitsOnlyClippedEditingValue(newValue, maxLength: maxLength);
+  }
+}
 
 /// Allows email freely; when typing a phone, keeps digits only and caps at 10.
 class EmailOrMobileInputFormatter extends TextInputFormatter {
@@ -48,11 +90,6 @@ class EmailOrMobileInputFormatter extends TextInputFormatter {
     if (text.contains('@') || RegExp(r'[A-Za-z]').hasMatch(text)) {
       return newValue;
     }
-    final digits = text.replaceAll(RegExp(r'\D'), '');
-    final clipped = digits.length > 10 ? digits.substring(0, 10) : digits;
-    return TextEditingValue(
-      text: clipped,
-      selection: TextSelection.collapsed(offset: clipped.length),
-    );
+    return digitsOnlyClippedEditingValue(newValue, maxLength: 10);
   }
 }

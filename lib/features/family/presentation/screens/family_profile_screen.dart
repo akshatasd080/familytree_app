@@ -17,6 +17,7 @@ import '../../../../core/widgets/ft_branded_page.dart';
 import '../../../../core/widgets/responsive.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/family_api_service.dart';
+import '../../domain/media_comments.dart';
 import '../../domain/profile_privacy.dart';
 import '../providers/family_providers.dart';
 import '../widgets/phone_change_otp_dialog.dart';
@@ -134,22 +135,9 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
         .toList();
   }
 
-  String _commentAuthor(Map<String, dynamic> c) {
-    final author = _asMap(c['author']);
-    final user = _asMap(c['user']);
-    final name = (c['authorName'] ??
-            c['userName'] ??
-            c['name'] ??
-            author?['name'] ??
-            user?['name'] ??
-            '')
-        .toString()
-        .trim();
-    return name.isEmpty ? 'Family member' : name;
-  }
+  String _commentAuthor(Map<String, dynamic> c) => mediaCommentAuthorName(c);
 
-  String _commentBody(Map<String, dynamic> c) =>
-      (c['body'] ?? c['text'] ?? c['comment'] ?? '').toString().trim();
+  String _commentBody(Map<String, dynamic> c) => mediaCommentBody(c);
 
   String _likesLabel(Map<String, dynamic> item) {
     final n = _likes(item);
@@ -379,7 +367,11 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
     }
   }
 
-  Future<void> _sendComment(Map<String, dynamic> item) async {
+  Future<void> _sendComment(
+    Map<String, dynamic> item, {
+    String? parentId,
+    String? replyToName,
+  }) async {
     final familyId = context.read<FamilySessionProvider>().familyId;
     final id = (item['id'] ?? '').toString();
     if (familyId == null || id.isEmpty) return;
@@ -387,16 +379,22 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
     final body = ctrl.text.trim();
     if (body.isEmpty) return;
     try {
-      final res = await context
-          .read<FamilyApiService>()
-          .commentFamilyMedia(familyId, id, body);
+      final res = await context.read<FamilyApiService>().commentFamilyMedia(
+            familyId,
+            id,
+            body,
+            parentId: parentId,
+            replyToName: replyToName,
+          );
       final data = res.data is Map
           ? Map<String, dynamic>.from(res.data as Map)
           : <String, dynamic>{};
       final created = _asMap(data['comment']) ??
           <String, dynamic>{
             'body': body,
+            'parentId': parentId,
             'author': {'name': 'You'},
+            if (replyToName != null) 'replyTo': {'name': replyToName},
           };
       if (!mounted) return;
       setState(() {
@@ -404,6 +402,52 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
           ..add(created);
         item['comments'] = list;
         ctrl.clear();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  Future<void> _deleteComment(
+    Map<String, dynamic> item,
+    Map<String, dynamic> comment,
+  ) async {
+    final familyId = context.read<FamilySessionProvider>().familyId;
+    final mediaId = (item['id'] ?? '').toString();
+    final commentId = (comment['id'] ?? '').toString();
+    if (familyId == null || mediaId.isEmpty || commentId.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete comment?'),
+        content: const Text('This cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await context
+          .read<FamilyApiService>()
+          .deleteFamilyMediaComment(familyId, mediaId, commentId);
+      if (!mounted) return;
+      setState(() {
+        final isRoot = mediaCommentParentId(comment) == null;
+        item['comments'] = _commentsOf(item).where((row) {
+          final rid = (row['id'] ?? '').toString();
+          if (rid == commentId) return false;
+          if (isRoot && mediaCommentParentId(row) == commentId) return false;
+          return true;
+        }).toList();
       });
     } catch (e) {
       if (!mounted) return;
@@ -1050,14 +1094,23 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
       backgroundColor: AppTheme.card,
       showDragHandle: true,
       builder: (ctx) {
+        String? replyParentId;
+        String? replyToName;
         return StatefulBuilder(
           builder: (ctx, setLocal) {
             final image = _postImageUrl(item);
             final caption = (item['caption'] ?? '').toString().trim();
             final comments = _commentsOf(item);
+            final threaded = mediaCommentThreadOrder(comments);
             final liked = _likedByMe(item);
             final name =
                 _name.text.trim().isEmpty ? 'You' : _name.text.trim();
+            final myUserId = context.read<AuthProvider>().user?.id;
+            final isCreator = context
+                    .read<FamilySessionProvider>()
+                    .current
+                    ?.isCreator ==
+                true;
 
             Future<void> like() async {
               await _toggleLike(item);
@@ -1065,8 +1118,15 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
             }
 
             Future<void> comment() async {
-              await _sendComment(item);
-              setLocal(() {});
+              await _sendComment(
+                item,
+                parentId: replyParentId,
+                replyToName: replyToName,
+              );
+              setLocal(() {
+                replyParentId = null;
+                replyToName = null;
+              });
             }
 
             return Padding(
@@ -1200,40 +1260,158 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
                                     )
                                   : ListView(
                                       children: [
-                                        for (final c in comments)
+                                        for (final c in threaded)
                                           Padding(
-                                            padding: const EdgeInsets.only(
+                                            padding: EdgeInsets.only(
+                                              left:
+                                                  mediaCommentParentId(c) !=
+                                                          null
+                                                      ? 20
+                                                      : 0,
                                               bottom: 8,
                                             ),
-                                            child: RichText(
-                                              text: TextSpan(
-                                                style: AppTheme.body(size: 13),
-                                                children: [
-                                                  TextSpan(
-                                                    text:
-                                                        '${_commentAuthor(c)} ',
-                                                    style: AppTheme.body(
-                                                      size: 13,
-                                                      weight: FontWeight.w800,
+                                            child: Row(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Expanded(
+                                                  child: RichText(
+                                                    text: TextSpan(
+                                                      style: AppTheme.body(
+                                                        size: 13,
+                                                      ),
+                                                      children: [
+                                                        TextSpan(
+                                                          text:
+                                                              '${_commentAuthor(c)} ',
+                                                          style:
+                                                              AppTheme.body(
+                                                            size: 13,
+                                                            weight:
+                                                                FontWeight
+                                                                    .w800,
+                                                          ),
+                                                        ),
+                                                        mediaCommentBodySpan(
+                                                          _commentBody(c),
+                                                          base: AppTheme.body(
+                                                            size: 13,
+                                                          ),
+                                                        ),
+                                                      ],
                                                     ),
                                                   ),
-                                                  TextSpan(
-                                                    text: _commentBody(c),
+                                                ),
+                                                TextButton(
+                                                  style: TextButton.styleFrom(
+                                                    padding: EdgeInsets.zero,
+                                                    minimumSize: Size.zero,
+                                                    tapTargetSize:
+                                                        MaterialTapTargetSize
+                                                            .shrinkWrap,
                                                   ),
-                                                ],
-                                              ),
+                                                  onPressed: () {
+                                                    final rootId =
+                                                        mediaCommentParentId(
+                                                              c,
+                                                            ) ??
+                                                            (c['id'] ?? '')
+                                                                .toString();
+                                                    setLocal(() {
+                                                      replyParentId = rootId;
+                                                      replyToName =
+                                                          mediaCommentAuthorName(
+                                                        c,
+                                                      );
+                                                      ctrl.text =
+                                                          '@${mediaCommentAuthorName(c)} ';
+                                                      ctrl.selection =
+                                                          TextSelection
+                                                              .collapsed(
+                                                        offset:
+                                                            ctrl.text.length,
+                                                      );
+                                                    });
+                                                  },
+                                                  child: Text(
+                                                    'Reply',
+                                                    style: AppTheme.body(
+                                                      size: 11,
+                                                      weight: FontWeight.w800,
+                                                      color: const Color(
+                                                        0xFF0369A1,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (canDeleteMediaComment(
+                                                  comment: c,
+                                                  myUserId: myUserId,
+                                                  isFamilyCreator: isCreator,
+                                                ))
+                                                  IconButton(
+                                                    visualDensity:
+                                                        VisualDensity.compact,
+                                                    padding: EdgeInsets.zero,
+                                                    constraints:
+                                                        const BoxConstraints(
+                                                      minWidth: 28,
+                                                      minHeight: 28,
+                                                    ),
+                                                    onPressed: () async {
+                                                      await _deleteComment(
+                                                        item,
+                                                        c,
+                                                      );
+                                                      setLocal(() {});
+                                                    },
+                                                    icon: const Icon(
+                                                      Icons.delete_outline,
+                                                      size: 16,
+                                                      color: Color(0xFFE11D48),
+                                                    ),
+                                                  ),
+                                              ],
                                             ),
                                           ),
                                       ],
                                     ),
                             ),
+                            if (replyParentId != null)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Replying to ${replyToName ?? 'comment'}',
+                                        style: AppTheme.body(
+                                          size: 12,
+                                          weight: FontWeight.w700,
+                                          color: const Color(0xFF0369A1),
+                                        ),
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: () => setLocal(() {
+                                        replyParentId = null;
+                                        replyToName = null;
+                                        ctrl.clear();
+                                      }),
+                                      child: const Text('Cancel'),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             Row(
                               children: [
                                 Expanded(
                                   child: TextField(
                                     controller: ctrl,
-                                    decoration: const InputDecoration(
-                                      hintText: 'Write a comment…',
+                                    decoration: InputDecoration(
+                                      hintText: replyParentId != null
+                                          ? 'Write a reply…'
+                                          : 'Write a comment…',
                                       isDense: true,
                                     ),
                                     onSubmitted: (_) => comment(),
@@ -1355,6 +1533,7 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
                     controller: _phone,
                     keyboardType: TextInputType.phone,
                     maxLength: 10,
+                    inputFormatters: indianMobileInputFormatters,
                     decoration: InputDecoration(
                       labelText: 'Phone',
                       counterText: '${_phone.text.length}/10',

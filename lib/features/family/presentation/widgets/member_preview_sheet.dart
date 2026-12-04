@@ -1264,6 +1264,7 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
               controller: _phone,
               keyboardType: TextInputType.phone,
               maxLength: 10,
+              inputFormatters: indianMobileInputFormatters,
               decoration: InputDecoration(
                 labelText: 'Phone',
                 counterText: '${_phone.text.length}/10 digits',

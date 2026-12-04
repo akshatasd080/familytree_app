@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/utils/phone_utils.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../core/widgets/responsive.dart';
 import '../../../auth/data/models/auth_models.dart';
@@ -247,18 +248,7 @@ class _FamilyJoinScreenState extends State<FamilyJoinScreen> {
                   hintText: '6-digit OTP',
                   counterText: '',
                 ),
-                onChanged: (v) {
-                  final digits = v.replaceAll(RegExp(r'\D'), '');
-                  final clipped =
-                      digits.length > 6 ? digits.substring(0, 6) : digits;
-                  if (clipped != v) {
-                    _otp.value = TextEditingValue(
-                      text: clipped,
-                      selection:
-                          TextSelection.collapsed(offset: clipped.length),
-                    );
-                  }
-                },
+                inputFormatters: otpDigitInputFormatters(maxLength: 6),
               ),
               Align(
                 alignment: Alignment.centerLeft,

@@ -18,6 +18,7 @@ import '../../../../core/widgets/responsive.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
+import '../../domain/media_comments.dart';
 import '../providers/family_providers.dart';
 
 class FamilyMediaScreen extends StatefulWidget {
@@ -404,22 +405,9 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
         .toList();
   }
 
-  String _commentAuthor(Map<String, dynamic> c) {
-    final author = _asMap(c['author']);
-    final user = _asMap(c['user']);
-    final name = (c['authorName'] ??
-            c['userName'] ??
-            c['name'] ??
-            author?['name'] ??
-            user?['name'] ??
-            '')
-        .toString()
-        .trim();
-    return name.isEmpty ? 'Family member' : name;
-  }
+  String _commentAuthor(Map<String, dynamic> c) => mediaCommentAuthorName(c);
 
-  String _commentBody(Map<String, dynamic> c) =>
-      (c['body'] ?? c['text'] ?? c['comment'] ?? '').toString().trim();
+  String _commentBody(Map<String, dynamic> c) => mediaCommentBody(c);
 
   String _likesLabel(Map<String, dynamic> item) {
     final n = _likes(item);
@@ -431,7 +419,7 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
   }
 
   void _openCommentAuthorProfile(Map<String, dynamic> c) {
-    final uid = _authorUserId(c);
+    final uid = mediaCommentAuthorId(c) ?? _authorUserId(c);
     _openUserProfile(
       member: _memberForUserId(uid),
       userId: uid,
@@ -440,12 +428,18 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
     );
   }
 
-  Widget _commentBubble(Map<String, dynamic> c) {
+  Widget _commentBubble(
+    Map<String, dynamic> c, {
+    required bool isReply,
+    required bool canDelete,
+    VoidCallback? onReply,
+    VoidCallback? onDelete,
+  }) {
     final name = _commentAuthor(c);
     final body = _commentBody(c);
     if (body.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: EdgeInsets.only(left: isReply ? 28 : 0, bottom: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -453,16 +447,21 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
             onTap: () => _openCommentAuthorProfile(c),
             borderRadius: BorderRadius.circular(99),
             child: CircleAvatar(
-              radius: 14,
+              radius: isReply ? 12 : 14,
               backgroundColor: AppTheme.forest.withValues(alpha: 0.12),
-              child: Text(
-                name.isNotEmpty ? name[0].toUpperCase() : '?',
-                style: AppTheme.body(
-                  size: 11,
-                  weight: FontWeight.w800,
-                  color: AppTheme.forest,
-                ),
-              ),
+              backgroundImage: _authorAvatarUrl(c) != null
+                  ? NetworkImage(_authorAvatarUrl(c)!)
+                  : null,
+              child: _authorAvatarUrl(c) == null
+                  ? Text(
+                      name.isNotEmpty ? name[0].toUpperCase() : '?',
+                      style: AppTheme.body(
+                        size: 11,
+                        weight: FontWeight.w800,
+                        color: AppTheme.forest,
+                      ),
+                    )
+                  : null,
             ),
           ),
           const SizedBox(width: 8),
@@ -477,15 +476,58 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  InkWell(
-                    onTap: () => _openCommentAuthorProfile(c),
-                    child: Text(
-                      name,
-                      style: AppTheme.body(size: 12, weight: FontWeight.w800),
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => _openCommentAuthorProfile(c),
+                          child: Text(
+                            name,
+                            style: AppTheme.body(
+                              size: 12,
+                              weight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (canDelete)
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
+                          onPressed: onDelete,
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            size: 16,
+                            color: Color(0xFFE11D48),
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 2),
-                  Text(body, style: AppTheme.body(size: 13)),
+                  RichText(
+                    text: mediaCommentBodySpan(
+                      body,
+                      base: AppTheme.body(size: 13),
+                    ),
+                  ),
+                  if (onReply != null) ...[
+                    const SizedBox(height: 4),
+                    GestureDetector(
+                      onTap: onReply,
+                      child: Text(
+                        'Reply',
+                        style: AppTheme.body(
+                          size: 11,
+                          weight: FontWeight.w800,
+                          color: const Color(0xFF0369A1),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -841,9 +883,106 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
         var likes = _likes(item);
         var liked = _likedByMe(item);
         var comments = List<Map<String, dynamic>>.from(_comments(item));
+        String? replyParentId;
+        String? replyToName;
         return StatefulBuilder(
           builder: (ctx, setLocal) {
             final url = _imageUrl(item);
+            final threaded = mediaCommentThreadOrder(comments);
+            final isCreator = context
+                    .read<FamilySessionProvider>()
+                    .current
+                    ?.isCreator ==
+                true;
+
+            Future<void> sendComment() async {
+              final body = commentCtrl.text.trim();
+              if (body.isEmpty) return;
+              try {
+                final res = await context
+                    .read<FamilyApiService>()
+                    .commentFamilyMedia(
+                      familyId,
+                      id,
+                      body,
+                      parentId: replyParentId,
+                      replyToName: replyToName,
+                    );
+                final data = res.data is Map
+                    ? Map<String, dynamic>.from(res.data as Map)
+                    : <String, dynamic>{};
+                final created = _asMap(data['comment']) ??
+                    <String, dynamic>{
+                      'body': body,
+                      'parentId': replyParentId,
+                      'author': {'name': 'You', 'id': myUserId},
+                      if (replyToName != null)
+                        'replyTo': {'name': replyToName},
+                    };
+                setLocal(() {
+                  comments = [...comments, created];
+                  item['comments'] = comments;
+                  commentCtrl.clear();
+                  replyParentId = null;
+                  replyToName = null;
+                });
+                if (mounted) setState(() {});
+              } catch (e) {
+                if (!ctx.mounted) return;
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  SnackBar(content: Text('$e')),
+                );
+              }
+            }
+
+            Future<void> deleteComment(Map<String, dynamic> c) async {
+              final commentId = (c['id'] ?? '').toString();
+              if (commentId.isEmpty) return;
+              final ok = await showDialog<bool>(
+                context: ctx,
+                builder: (dCtx) => AlertDialog(
+                  title: const Text('Delete comment?'),
+                  content: const Text('This cannot be undone.'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dCtx, false),
+                      child: const Text('Cancel'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(dCtx, true),
+                      child: const Text('Delete'),
+                    ),
+                  ],
+                ),
+              );
+              if (ok != true) return;
+              try {
+                await context.read<FamilyApiService>().deleteFamilyMediaComment(
+                      familyId,
+                      id,
+                      commentId,
+                    );
+                setLocal(() {
+                  final isRoot = mediaCommentParentId(c) == null;
+                  comments = comments.where((row) {
+                    final rid = (row['id'] ?? '').toString();
+                    if (rid == commentId) return false;
+                    if (isRoot && mediaCommentParentId(row) == commentId) {
+                      return false;
+                    }
+                    return true;
+                  }).toList();
+                  item['comments'] = comments;
+                });
+                if (mounted) setState(() {});
+              } catch (e) {
+                if (!ctx.mounted) return;
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  SnackBar(content: Text('$e')),
+                );
+              }
+            }
+
             return Padding(
               padding: EdgeInsets.only(
                 bottom: MediaQuery.viewInsetsOf(ctx).bottom,
@@ -924,7 +1063,8 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
                                       });
                                     } catch (e) {
                                       if (!context.mounted) return;
-                                      ScaffoldMessenger.of(context).showSnackBar(
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
                                         SnackBar(content: Text('$e')),
                                       );
                                     }
@@ -987,56 +1127,80 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
                                     )
                                   : ListView(
                                       children: [
-                                        for (final c in comments)
-                                          _commentBubble(c),
+                                        for (final c in threaded)
+                                          _commentBubble(
+                                            c,
+                                            isReply:
+                                                mediaCommentParentId(c) != null,
+                                            canDelete: canDeleteMediaComment(
+                                              comment: c,
+                                              myUserId: myUserId,
+                                              isFamilyCreator: isCreator,
+                                            ),
+                                            onReply: () {
+                                              final rootId =
+                                                  mediaCommentParentId(c) ??
+                                                      (c['id'] ?? '').toString();
+                                              setLocal(() {
+                                                replyParentId = rootId;
+                                                replyToName =
+                                                    mediaCommentAuthorName(c);
+                                                commentCtrl.text =
+                                                    '@${mediaCommentAuthorName(c)} ';
+                                                commentCtrl.selection =
+                                                    TextSelection.collapsed(
+                                                  offset:
+                                                      commentCtrl.text.length,
+                                                );
+                                              });
+                                            },
+                                            onDelete: () => deleteComment(c),
+                                          ),
                                       ],
                                     ),
                             ),
+                            if (replyParentId != null) ...[
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Replying to ${replyToName ?? 'comment'}',
+                                        style: AppTheme.body(
+                                          size: 12,
+                                          weight: FontWeight.w700,
+                                          color: const Color(0xFF0369A1),
+                                        ),
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: () => setLocal(() {
+                                        replyParentId = null;
+                                        replyToName = null;
+                                        commentCtrl.clear();
+                                      }),
+                                      child: const Text('Cancel'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                             Row(
                               children: [
                                 Expanded(
                                   child: TextField(
                                     controller: commentCtrl,
-                                    decoration: const InputDecoration(
-                                      hintText: 'Write a comment…',
+                                    decoration: InputDecoration(
+                                      hintText: replyParentId != null
+                                          ? 'Write a reply…'
+                                          : 'Write a comment…',
                                     ),
+                                    onSubmitted: (_) => sendComment(),
                                   ),
                                 ),
                                 IconButton(
-                                  onPressed: () async {
-                                    final body = commentCtrl.text.trim();
-                                    if (body.isEmpty) return;
-                                    try {
-                                      final res = await context
-                                          .read<FamilyApiService>()
-                                          .commentFamilyMedia(
-                                            familyId,
-                                            id,
-                                            body,
-                                          );
-                                      final data = res.data is Map
-                                          ? Map<String, dynamic>.from(
-                                              res.data as Map,
-                                            )
-                                          : <String, dynamic>{};
-                                      final created = _asMap(data['comment']) ??
-                                          <String, dynamic>{
-                                            'body': body,
-                                            'author': {'name': 'You'},
-                                          };
-                                      setLocal(() {
-                                        comments = [...comments, created];
-                                        item['comments'] = comments;
-                                        commentCtrl.clear();
-                                      });
-                                      if (mounted) setState(() {});
-                                    } catch (e) {
-                                      if (!ctx.mounted) return;
-                                      ScaffoldMessenger.of(ctx).showSnackBar(
-                                        SnackBar(content: Text('$e')),
-                                      );
-                                    }
-                                  },
+                                  onPressed: sendComment,
                                   icon: const Icon(
                                     Icons.send,
                                     color: Color(0xFFFF5C8A),

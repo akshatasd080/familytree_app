@@ -233,15 +233,30 @@ class FamilyApiService {
     );
   }
 
+  /// Add a comment, or reply when [parentId] is set (1-level threads).
   Future<Response> commentFamilyMedia(
     String familyId,
     String mediaId,
-    String body,
-  ) =>
+    String body, {
+    String? parentId,
+    String? replyToName,
+  }) =>
       _api.post(
         '/families/$familyId/media/$mediaId/comments',
-        data: {'body': body},
+        data: {
+          'body': body,
+          if (parentId != null && parentId.isNotEmpty) 'parentId': parentId,
+          if (replyToName != null && replyToName.trim().isNotEmpty)
+            'replyToName': replyToName.trim(),
+        },
       );
+
+  Future<Response> deleteFamilyMediaComment(
+    String familyId,
+    String mediaId,
+    String commentId,
+  ) =>
+      _api.delete('/families/$familyId/media/$mediaId/comments/$commentId');
 
   Future<Response> likeFamilyMedia(String familyId, String mediaId) =>
       _api.post('/families/$familyId/media/$mediaId/like');

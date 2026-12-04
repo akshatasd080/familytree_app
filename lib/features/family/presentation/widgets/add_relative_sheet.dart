@@ -701,6 +701,7 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
                   controller: _phone,
                   keyboardType: TextInputType.phone,
                   maxLength: 10,
+                  inputFormatters: indianMobileInputFormatters,
                   decoration: InputDecoration(
                     labelText: 'Mobile (+91)',
                     counterText: '',

@@ -224,18 +224,8 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
               controller: _phone,
               decoration: const InputDecoration(labelText: 'Mobile'),
               keyboardType: TextInputType.phone,
-              onChanged: (v) {
-                final digits = v.replaceAll(RegExp(r'\D'), '');
-                final clipped =
-                    digits.length > 10 ? digits.substring(0, 10) : digits;
-                if (clipped != v) {
-                  _phone.value = TextEditingValue(
-                    text: clipped,
-                    selection:
-                        TextSelection.collapsed(offset: clipped.length),
-                  );
-                }
-              },
+              maxLength: 10,
+              inputFormatters: indianMobileInputFormatters,
             ),
           if (_contactError != null) ...[
             const SizedBox(height: 12),
