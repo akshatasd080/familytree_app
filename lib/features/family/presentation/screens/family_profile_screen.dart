@@ -11,6 +11,7 @@ import '../../../../app/theme.dart';
 import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/utils/date_only.dart';
 import '../../../../core/utils/media_url.dart';
+import '../../../../core/utils/phone_utils.dart';
 import '../../../../core/utils/upload_limits.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
 import '../../../../core/widgets/responsive.dart';
@@ -604,7 +605,7 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
       setState(() => _error = 'Enter a valid name.');
       return;
     }
-    if (!RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
+    if (!isValidIndianMobile(phone)) {
       setState(() => _error = 'Enter a valid 10-digit mobile number.');
       return;
     }

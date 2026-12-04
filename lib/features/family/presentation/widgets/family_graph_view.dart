@@ -746,6 +746,24 @@ class FamilyGraphViewState extends State<FamilyGraphView> {
                         label: 'Siblings',
                         textColor: theme.cardMuted,
                       ),
+                      const SizedBox(height: 6),
+                      Container(height: 1, color: theme.cardBorder),
+                      const SizedBox(height: 6),
+                      _GenderLegendRow(
+                        symbol: '+',
+                        color: const Color(0xFFDC2626),
+                        label: 'Male',
+                        textColor: theme.cardMuted,
+                      ),
+                      const SizedBox(height: 4),
+                      _GenderLegendRow(
+                        symbol: '−',
+                        color: const Color(0xFF2563EB),
+                        label: 'Female',
+                        textColor: theme.cardMuted,
+                      ),
+                      const SizedBox(height: 4),
+                      _NotAliveLegendRow(textColor: theme.cardMuted),
                     ],
                   ),
                 ),
@@ -872,6 +890,93 @@ class _LegendRow extends StatelessWidget {
   }
 }
 
+class _GenderLegendRow extends StatelessWidget {
+  const _GenderLegendRow({
+    required this.symbol,
+    required this.color,
+    required this.label,
+    this.textColor = const Color(0xFF475569),
+  });
+
+  final String symbol;
+  final Color color;
+  final String label;
+  final Color textColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 16,
+          height: 16,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Text(
+            symbol,
+            style: TextStyle(
+              fontSize: 11,
+              height: 1,
+              fontWeight: FontWeight.w900,
+              color: color,
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            color: textColor,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _NotAliveLegendRow extends StatelessWidget {
+  const _NotAliveLegendRow({this.textColor = const Color(0xFF475569)});
+
+  final Color textColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: const Color(0xFFEF4444),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 1),
+            boxShadow: const [
+              BoxShadow(color: Colors.black12, blurRadius: 2),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          'Not alive',
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            color: textColor,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 MemberMap _memberToMap(FamilyMember m) => {
       'id': m.id,
       'userId': m.userId,
@@ -976,10 +1081,26 @@ class _MemberNode extends StatelessWidget {
     return treeCardDetailLabel(map);
   }
 
+  String get _genderKey {
+    final raw = (member.gender ??
+            member.profileInfo['gender'] ??
+            '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    return raw;
+  }
+
+  bool get _isMale => _genderKey == 'male' || _genderKey == 'm';
+
+  bool get _isFemale => _genderKey == 'female' || _genderKey == 'f';
+
   @override
   Widget build(BuildContext context) {
     final theme = this.theme ?? getTreeTheme(defaultTreeThemeId);
-    final photo = mediaUrl(member.avatar);
+    final photo = mediaUrl(member.avatar) ??
+        mediaUrl(member.profileInfo['avatar']?.toString()) ??
+        mediaUrl(member.profileInfo['profileImage']?.toString());
     final pending =
         member.invitePending || (member.status ?? '').toLowerCase().contains('pending');
     final roleLabel = _roleLabel;
@@ -995,78 +1116,116 @@ class _MemberNode extends StatelessWidget {
 
     return Material(
       color: Colors.transparent,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
-        decoration: BoxDecoration(
-          color: selected
-              ? (theme.mode == 'dark'
-                  ? const Color(0xFF14532D)
-                  : const Color(0xFFECFDF5))
-              : theme.cardBg,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: borderColor,
-            width: selected || isMe || isFocus ? 2.5 : 1.2,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+            decoration: BoxDecoration(
+              color: selected
+                  ? (theme.mode == 'dark'
+                      ? const Color(0xFF14532D)
+                      : const Color(0xFFECFDF5))
+                  : theme.cardBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: borderColor,
+                width: selected || isMe || isFocus ? 2.5 : 1.2,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.08),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
-          ],
-        ),
-        child: Column(
-          children: [
-            Expanded(
-              child: InkWell(
-                onTap: onTap,
-                borderRadius: BorderRadius.circular(8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Stack(
-                      clipBehavior: Clip.none,
+            child: Column(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    onTap: onTap,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        CircleAvatar(
-                          radius: 18,
-                          backgroundColor:
-                              AppTheme.forest.withValues(alpha: 0.12),
-                          backgroundImage:
-                              photo != null ? NetworkImage(photo) : null,
-                          child: photo == null
-                              ? Text(
-                                  member.name.isNotEmpty
-                                      ? member.name[0].toUpperCase()
-                                      : '?',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    height: 1.1,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppTheme.forest,
-                                  ),
-                                )
-                              : null,
-                        ),
-                        if (isMe)
-                          Positioned(
-                            right: -4,
-                            top: -4,
-                            child: Container(
-                              padding: const EdgeInsets.all(2),
-                              decoration: const BoxDecoration(
-                                color: Color(0xFFFBBF24),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.auto_awesome,
-                                size: 8,
-                                color: Colors.white,
-                              ),
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            CircleAvatar(
+                              radius: 18,
+                              backgroundColor:
+                                  AppTheme.forest.withValues(alpha: 0.12),
+                              backgroundImage:
+                                  photo != null ? NetworkImage(photo) : null,
+                              child: photo == null
+                                  ? Text(
+                                      member.name.isNotEmpty
+                                          ? member.name[0].toUpperCase()
+                                          : '?',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        height: 1.1,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppTheme.forest,
+                                      ),
+                                    )
+                                  : null,
                             ),
-                          ),
-                      ],
-                    ),
+                            if (isMe)
+                              Positioned(
+                                right: -4,
+                                top: -4,
+                                child: Container(
+                                  padding: const EdgeInsets.all(2),
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFFBBF24),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.auto_awesome,
+                                    size: 8,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            if (_isMale || _isFemale)
+                              Positioned(
+                                right: -3,
+                                bottom: -3,
+                                child: Container(
+                                  width: 16,
+                                  height: 16,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 2,
+                                    ),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Colors.black26,
+                                        blurRadius: 2,
+                                      ),
+                                    ],
+                                  ),
+                                  child: Text(
+                                    _isMale ? '+' : '−',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      height: 1,
+                                      fontWeight: FontWeight.w900,
+                                      color: _isMale
+                                          ? const Color(0xFFDC2626)
+                                          : const Color(0xFF2563EB),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Column(
@@ -1245,6 +1404,22 @@ class _MemberNode extends StatelessWidget {
             ),
           ],
         ),
+          ),
+          if (!member.isAlive)
+            Positioned(
+              right: 6,
+              top: 6,
+              child: Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 2),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

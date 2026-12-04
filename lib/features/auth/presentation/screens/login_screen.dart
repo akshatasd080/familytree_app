@@ -144,7 +144,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!isValidIndianMobile(phone)) {
         setState(
           () => _error =
-              'Enter a valid 10-digit mobile (starts with 6, 7, 8 or 9)',
+              'Enter a valid 10-digit mobile number',
         );
         return;
       }
@@ -185,7 +185,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!isValidIndianMobile(phone)) {
         setState(
           () => _error =
-              'Enter a valid 10-digit mobile (starts with 6, 7, 8 or 9)',
+              'Enter a valid 10-digit mobile number',
         );
         return;
       }
@@ -773,7 +773,7 @@ class _LoginScreenState extends State<LoginScreen> {
         inputFormatters: [EmailOrMobileInputFormatter()],
         decoration: const InputDecoration(
           hintText: 'you@email.com or 10-digit mobile',
-          helperText: 'Mobile: exactly 10 digits (starts with 6–9)',
+          helperText: 'Mobile: exactly 10 digits',
         ),
         onChanged: (_) {
           if (_error != null) setState(() => _error = null);
@@ -878,7 +878,7 @@ class _LoginScreenState extends State<LoginScreen> {
           labelText: 'Mobile number',
           hintText: '10-digit mobile',
           prefixIcon: Icon(Icons.smartphone),
-          helperText: 'Exactly 10 digits · starts with 6–9',
+          helperText: 'Exactly 10 digits',
           counterText: '',
         ),
         onChanged: (v) {
@@ -1450,7 +1450,7 @@ class _JoinFamilySheetState extends State<_JoinFamilySheet> {
       } else if (clipped.length < 10) {
         _phoneError = 'Enter all 10 digits';
       } else if (!isValidIndianMobile(clipped)) {
-        _phoneError = 'Mobile must start with 6, 7, 8, or 9';
+        _phoneError = 'Enter a valid 10-digit mobile number';
       } else {
         _phoneError = null;
       }
@@ -1493,7 +1493,7 @@ class _JoinFamilySheetState extends State<_JoinFamilySheet> {
       nameError = 'Full name is required';
     }
     if (!isValidIndianMobile(_phone.text)) {
-      phoneError = 'Enter a valid 10-digit mobile (starts with 6–9)';
+      phoneError = 'Enter a valid 10-digit mobile number';
     }
     final emailVal = _email.text.trim();
     if (emailVal.isNotEmpty &&
@@ -1598,7 +1598,7 @@ class _JoinFamilySheetState extends State<_JoinFamilySheet> {
                     hint: '10-digit mobile',
                     prefixText: '+91 ',
                     errorText: _phoneError,
-                    helperText: 'Exactly 10 digits · must start with 6, 7, 8 or 9',
+                    helperText: 'Exactly 10 digits',
                   ),
                   onChanged: _onPhoneChanged,
                 ),

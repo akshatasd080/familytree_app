@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../core/utils/media_url.dart';
 import '../../../../core/widgets/speech_to_text_button.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
@@ -228,6 +229,31 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
       )
       .toList();
 
+  /// Room APIs often return relative upload paths — resolve like chat avatars.
+  String? _roomMemberAvatarUrl(Map<String, dynamic> m) {
+    final user = m['user'] is Map
+        ? Map<String, dynamic>.from(m['user'] as Map)
+        : null;
+    final profile = m['profile_info'] ?? m['profileInfo'];
+    final profileMap =
+        profile is Map ? Map<String, dynamic>.from(profile) : null;
+    final raw = (m['avatar'] ??
+            m['profileImage'] ??
+            user?['avatar'] ??
+            profileMap?['avatar'] ??
+            profileMap?['profileImage'])
+        ?.toString();
+    var url = mediaUrl(raw);
+    if (url != null) return url;
+
+    final uid = (m['userId'] ?? m['user_id'] ?? '').toString();
+    if (uid.isEmpty) return null;
+    for (final fm in widget.members) {
+      if (fm.userId == uid) return mediaUrl(fm.avatar);
+    }
+    return null;
+  }
+
   /// Web-parity create-room sheet (name + description + invitees).
   Future<void> createRoom() async {
     if (!mounted) return;
@@ -390,7 +416,7 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
                       itemBuilder: (_, i) {
                         final m = members[i];
                         final name = (m['name'] ?? 'Member').toString();
-                        final avatar = (m['avatar'] ?? '').toString();
+                        final avatar = _roomMemberAvatarUrl(m);
                         final statusLabel = _memberStatusLabel(m);
                         final statusColor = _memberStatusColor(m);
                         final initial = name.trim().isNotEmpty
@@ -401,10 +427,10 @@ class FamilyRoomPanelState extends State<FamilyRoomPanel> {
                           leading: CircleAvatar(
                             radius: 20,
                             backgroundColor: AppTheme.softFill,
-                            backgroundImage: avatar.isNotEmpty
+                            backgroundImage: avatar != null
                                 ? NetworkImage(avatar)
                                 : null,
-                            child: avatar.isEmpty
+                            child: avatar == null
                                 ? Text(
                                     initial,
                                     style: AppTheme.body(

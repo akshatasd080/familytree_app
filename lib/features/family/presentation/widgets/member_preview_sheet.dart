@@ -3,15 +3,19 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../app/router.dart';
 import '../../../../app/theme.dart';
 import '../../../../core/utils/media_url.dart';
+import '../../../../core/utils/phone_utils.dart';
 import '../../../../core/utils/safe_bottom.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../../domain/ego_tree.dart';
+import '../../domain/member_status_copy.dart';
 import '../../domain/profile_privacy.dart';
+import '../providers/family_providers.dart';
 import 'phone_change_otp_dialog.dart';
 import 'state_city_select.dart';
 
@@ -509,13 +513,19 @@ class _MemberPreviewSheet extends StatelessWidget {
                                     builder: (ctx) => AlertDialog(
                                       title: Text(
                                         nextActive
-                                            ? 'Activate ${member.name}?'
-                                            : 'Deactivate ${member.name}?',
+                                            ? MemberStatusCopy.activateTitle(
+                                                member.name,
+                                              )
+                                            : MemberStatusCopy.deactivateTitle(
+                                                member.name,
+                                              ),
                                       ),
                                       content: Text(
                                         nextActive
-                                            ? 'They can sign in and use this family again.'
-                                            : 'They stay on the tree but cannot sign in until reactivated.',
+                                            ? MemberStatusCopy.activateBody
+                                            : MemberStatusCopy.deactivateBody(
+                                                member.name,
+                                              ),
                                       ),
                                       actions: [
                                         TextButton(
@@ -527,14 +537,12 @@ class _MemberPreviewSheet extends StatelessWidget {
                                           style: FilledButton.styleFrom(
                                             backgroundColor: nextActive
                                                 ? const Color(0xFF059669)
-                                                : const Color(0xFFB45309),
+                                                : const Color(0xFFBE123C),
                                           ),
                                           onPressed: () =>
                                               Navigator.pop(ctx, true),
                                           child: Text(
-                                            nextActive
-                                                ? 'Activate'
-                                                : 'Deactivate',
+                                            nextActive ? 'Activate' : 'Remove',
                                           ),
                                         ),
                                       ],
@@ -542,13 +550,41 @@ class _MemberPreviewSheet extends StatelessWidget {
                                   );
                                   if (ok != true || !context.mounted) return;
                                   try {
-                                    await context
+                                    final res = await context
                                         .read<FamilyApiService>()
                                         .setFamilyMemberStatus(
                                           familyId,
                                           member.id,
                                           nextActive,
                                         );
+                                    if (!context.mounted) return;
+                                    final message =
+                                        MemberStatusCopy.successMessage(
+                                      res.data,
+                                      nextActive: nextActive,
+                                      name: member.name,
+                                    );
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(message),
+                                        action: nextActive
+                                            ? SnackBarAction(
+                                                label: 'Link relationships',
+                                                onPressed: () => context
+                                                    .openShell(
+                                                  '/family/relationship',
+                                                ),
+                                              )
+                                            : null,
+                                      ),
+                                    );
+                                    try {
+                                      final session = context
+                                          .read<FamilySessionProvider>();
+                                      await context
+                                          .read<FamilyChatUnreadProvider>()
+                                          .refresh(families: session.families);
+                                    } catch (_) {}
                                     if (!context.mounted) return;
                                     Navigator.pop(context);
                                     await onChanged();
@@ -567,7 +603,7 @@ class _MemberPreviewSheet extends StatelessWidget {
                                 ),
                                 label: Text(
                                   member.isMembershipActive
-                                      ? 'Deactivate'
+                                      ? 'Remove'
                                       : 'Activate',
                                 ),
                               ),
@@ -984,13 +1020,13 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
       }
     }
     final needsPhone = widget.member.isAlive && phone.isNotEmpty;
-    if (needsPhone && !RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
+    if (needsPhone && !isValidIndianMobile(phone)) {
       setState(() => _error = 'Enter a valid 10-digit mobile number.');
       return;
     }
     if (widget.member.isAlive &&
         widget.member.hasLoginAccount &&
-        !RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
+        !isValidIndianMobile(phone)) {
       setState(() => _error = 'Enter a valid 10-digit mobile number.');
       return;
     }

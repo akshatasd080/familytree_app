@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../core/utils/phone_utils.dart';
 import '../../../../core/utils/upload_limits.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
@@ -193,7 +194,7 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
 
   Future<void> _checkPhone() async {
     final phone = _phone.text.trim();
-    if (!RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
+    if (!isValidIndianMobile(phone)) {
       setState(() {
         _phoneBlocked = true;
         _phoneHint = 'Enter a valid 10-digit mobile number';
@@ -360,7 +361,7 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
         });
       } else {
         final phone = _phone.text.trim();
-        if (!RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
+        if (!isValidIndianMobile(phone)) {
           setState(() {
             _phoneBlocked = true;
             _phoneHint = 'Enter a valid 10-digit mobile number';

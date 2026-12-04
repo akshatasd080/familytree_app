@@ -195,6 +195,7 @@ class FamilyMember {
           ?.toString(),
       avatar: (json['avatar'] ??
               profileMap['avatar'] ??
+              profileMap['profileImage'] ??
               user['avatar'])
           ?.toString(),
       gender: (json['gender'] ?? profileMap['gender'])?.toString(),

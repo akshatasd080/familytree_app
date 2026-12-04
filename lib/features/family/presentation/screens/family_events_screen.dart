@@ -222,156 +222,159 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
       backgroundColor: AppTheme.canvas,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) {
-          final maxH = MediaQuery.sizeOf(ctx).height * 0.88;
           final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
+          final screenH = MediaQuery.sizeOf(ctx).height;
           return Padding(
             padding: EdgeInsets.only(
               left: 16,
               right: 16,
-              bottom: bottomInset + 12,
+              // Keep Cancel / Save above keyboard + system nav.
+              bottom: bottomInset + 16,
             ),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxH - bottomInset),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    existing == null ? 'Add event' : 'Edit event',
-                    style: AppTheme.display(size: 20),
-                  ),
-                  const SizedBox(height: 12),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      keyboardDismissBehavior:
-                          ScrollViewKeyboardDismissBehavior.onDrag,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Wrap(
-                            spacing: 8,
-                            children: [
-                              for (final k in _kinds)
-                                ChoiceChip(
-                                  label: Text(
-                                    k[0].toUpperCase() + k.substring(1),
-                                  ),
-                                  selected: kind == k,
-                                  onSelected: (_) => setLocal(() {
-                                    kind = k;
-                                    if (k == 'birthday' ||
-                                        k == 'anniversary') {
-                                      repeats = true;
-                                    }
-                                  }),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: title,
-                            decoration: const InputDecoration(
-                              labelText: 'Title *',
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(DateFormat.yMMMd().format(date)),
-                            trailing: const Icon(Icons.calendar_today),
-                            onTap: () async {
-                              final picked = await showDatePicker(
-                                context: ctx,
-                                firstDate: DateTime(1900),
-                                lastDate: DateTime(2100),
-                                initialDate: date,
-                              );
-                              if (picked != null) {
-                                setLocal(() => date = picked);
-                              }
-                            },
-                          ),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Repeats yearly'),
-                            value: repeats,
-                            onChanged: (v) => setLocal(() => repeats = v),
-                          ),
-                          DropdownButtonFormField<String?>(
-                            // ignore: deprecated_member_use
-                            value: memberId,
-                            decoration: InputDecoration(
-                              labelText: 'Member',
-                              helperText: _isAdmin
-                                  ? 'Optional'
-                                  : 'You can only create events for yourself',
-                            ),
-                            items: [
-                              if (_isAdmin)
-                                const DropdownMenuItem(
-                                  value: null,
-                                  child: Text('None'),
-                                ),
-                              for (final m in choices)
-                                DropdownMenuItem(
-                                  value: m.id,
-                                  child: Text(_isAdmin ? m.name : 'You'),
-                                ),
-                            ],
-                            onChanged: _isAdmin
-                                ? (v) => setLocal(() => memberId = v)
-                                : null,
-                          ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: notes,
-                            maxLines: 2,
-                            decoration: const InputDecoration(
-                              labelText: 'Notes (optional)',
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  // Sticky actions — always visible above keyboard.
-                  SafeArea(
-                    top: false,
-                    child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  existing == null ? 'Add event' : 'Edit event',
+                  style: AppTheme.display(size: 20),
+                ),
+                const SizedBox(height: 12),
+                // Scroll fields only — action buttons stay pinned below.
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: screenH * 0.48),
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (existing != null && _canManage(existing))
-                          TextButton(
-                            onPressed: () async {
-                              final id = (existing['id'] ?? '').toString();
-                              await context
-                                  .read<FamilyApiService>()
-                                  .deleteFamilyEvent(familyId, id);
-                              if (ctx.mounted) Navigator.pop(ctx, true);
-                            },
-                            child: const Text(
-                              'Delete',
-                              style: TextStyle(color: Colors.red),
-                            ),
-                          ),
-                        const Spacer(),
-                        OutlinedButton(
-                          onPressed: () => Navigator.pop(ctx, false),
-                          child: const Text('Cancel'),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            for (final k in _kinds)
+                              ChoiceChip(
+                                label: Text(
+                                  k[0].toUpperCase() + k.substring(1),
+                                ),
+                                selected: kind == k,
+                                onSelected: (_) => setLocal(() {
+                                  kind = k;
+                                  if (k == 'birthday' ||
+                                      k == 'anniversary') {
+                                    repeats = true;
+                                  }
+                                }),
+                              ),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          onPressed: () => Navigator.pop(ctx, true),
-                          child: Text(
-                            existing == null ? 'Save event' : 'Save changes',
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: title,
+                          decoration: const InputDecoration(
+                            labelText: 'Title *',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(DateFormat.yMMMd().format(date)),
+                          trailing: const Icon(Icons.calendar_today),
+                          onTap: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              firstDate: DateTime(1900),
+                              lastDate: DateTime(2100),
+                              initialDate: date,
+                            );
+                            if (picked != null) {
+                              setLocal(() => date = picked);
+                            }
+                          },
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Repeats yearly'),
+                          value: repeats,
+                          onChanged: (v) => setLocal(() => repeats = v),
+                        ),
+                        DropdownButtonFormField<String?>(
+                          // ignore: deprecated_member_use
+                          value: memberId,
+                          decoration: InputDecoration(
+                            labelText: 'Member',
+                            helperText: _isAdmin
+                                ? 'Optional'
+                                : 'You can only create events for yourself',
+                          ),
+                          items: [
+                            if (_isAdmin)
+                              const DropdownMenuItem(
+                                value: null,
+                                child: Text('None'),
+                              ),
+                            for (final m in choices)
+                              DropdownMenuItem(
+                                value: m.id,
+                                child: Text(_isAdmin ? m.name : 'You'),
+                              ),
+                          ],
+                          onChanged: _isAdmin
+                              ? (v) => setLocal(() => memberId = v)
+                              : null,
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: notes,
+                          maxLines: 2,
+                          decoration: const InputDecoration(
+                            labelText: 'Notes (optional)',
                           ),
                         ),
                       ],
                     ),
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    if (existing != null && _canManage(existing))
+                      TextButton(
+                        onPressed: () async {
+                          final id = (existing['id'] ?? '').toString();
+                          await context
+                              .read<FamilyApiService>()
+                              .deleteFamilyEvent(familyId, id);
+                          if (ctx.mounted) Navigator.pop(ctx, true);
+                        },
+                        child: const Text(
+                          'Delete',
+                          style: TextStyle(color: Colors.red),
+                        ),
+                      ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('Cancel'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                      backgroundColor: AppTheme.accentPink,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: Text(
+                      existing == null ? 'Save event' : 'Save changes',
+                    ),
+                  ),
+                ),
+              ],
             ),
           );
         },

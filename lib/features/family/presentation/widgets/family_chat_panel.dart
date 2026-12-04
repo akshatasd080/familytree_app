@@ -5,6 +5,7 @@ import '../../../../app/theme.dart';
 import '../../../../core/utils/media_url.dart';
 import '../../../../core/widgets/speech_to_text_button.dart';
 import '../../data/family_api_service.dart';
+import '../../domain/member_status_copy.dart';
 import '../providers/family_providers.dart';
 import 'family_chat_live.dart';
 
@@ -164,10 +165,13 @@ class FamilyChatPanelState extends State<FamilyChatPanel> {
       _scrollToEnd();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(MemberStatusCopy.chatPeerError(e))),
+      );
       setState(() => _activePeerId = null);
       _live?.peerUserId = null;
       _notifyThread();
+      loadConversations();
     } finally {
       if (mounted) setState(() => _loadingThread = false);
     }
@@ -243,7 +247,14 @@ class FamilyChatPanelState extends State<FamilyChatPanel> {
       loadConversations();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      final mapped = MemberStatusCopy.chatPeerError(e);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(mapped)),
+      );
+      if (mapped.contains('no longer available')) {
+        closeThread();
+        loadConversations();
+      }
     } finally {
       _live?.pause = false;
       if (mounted) setState(() => _sending = false);

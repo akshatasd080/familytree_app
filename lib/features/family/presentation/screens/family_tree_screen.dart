@@ -11,6 +11,7 @@ import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../../domain/ego_tree.dart';
 import '../../domain/family_graph_layout.dart';
+import '../../domain/member_status_copy.dart';
 import '../../domain/tree_themes.dart';
 import '../providers/family_providers.dart';
 import '../widgets/add_relative_radial.dart';
@@ -666,12 +667,8 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Remove from tree'),
-        content: Text(
-          'Deactivate ${person.name}? They leave the active tree '
-          '(use this for a duplicate father/mother). Only admins can do this. '
-          'They stay in Members as Inactive and can be activated again later.',
-        ),
+        title: Text(MemberStatusCopy.treeRemoveTitle()),
+        content: Text(MemberStatusCopy.treeRemoveBody(person.name)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -687,7 +684,7 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
     );
     if (ok != true || !mounted) return;
     try {
-      await context.read<FamilyApiService>().setFamilyMemberStatus(
+      final res = await context.read<FamilyApiService>().setFamilyMemberStatus(
             familyId,
             person.id,
             false,
@@ -695,9 +692,22 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('${person.name} removed from the active tree'),
+          content: Text(
+            MemberStatusCopy.successMessage(
+              res.data,
+              nextActive: false,
+              name: person.name,
+            ),
+          ),
         ),
       );
+      try {
+        final session = context.read<FamilySessionProvider>();
+        await context.read<FamilyChatUnreadProvider>().refresh(
+              families: session.families,
+            );
+      } catch (_) {}
+      if (!mounted) return;
       Navigator.of(context, rootNavigator: true).maybePop();
       await _load();
     } catch (e) {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../app/router.dart';
 import '../../../../app/theme.dart';
 import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/utils/media_url.dart';
@@ -9,6 +10,7 @@ import '../../../../core/widgets/responsive.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
+import '../../domain/member_status_copy.dart';
 import '../providers/family_providers.dart';
 import '../widgets/member_preview_sheet.dart';
 
@@ -276,6 +278,15 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
     }
   }
 
+  Future<void> _refreshSurfacesAfterStatusChange() async {
+    final session = context.read<FamilySessionProvider>();
+    try {
+      await context.read<FamilyChatUnreadProvider>().refresh(
+            families: session.families,
+          );
+    } catch (_) {}
+  }
+
   Future<void> _toggleActive(FamilyMember member) async {
     final familyId = context.read<FamilySessionProvider>().familyId;
     if (familyId == null) return;
@@ -285,13 +296,13 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
       builder: (ctx) => AlertDialog(
         title: Text(
           nextActive
-              ? 'Activate ${member.name}?'
-              : 'Deactivate ${member.name}?',
+              ? MemberStatusCopy.activateTitle(member.name)
+              : MemberStatusCopy.deactivateTitle(member.name),
         ),
         content: Text(
           nextActive
-              ? 'They can sign in and use this family again.'
-              : 'They stay on the tree but cannot sign in until reactivated.',
+              ? MemberStatusCopy.activateBody
+              : MemberStatusCopy.deactivateBody(member.name),
         ),
         actions: [
           TextButton(
@@ -299,19 +310,40 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: nextActive
+                ? null
+                : FilledButton.styleFrom(backgroundColor: Colors.redAccent),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(nextActive ? 'Activate' : 'Deactivate'),
+            child: Text(nextActive ? 'Activate' : 'Remove'),
           ),
         ],
       ),
     );
     if (ok != true || !mounted) return;
     try {
-      await context.read<FamilyApiService>().setFamilyMemberStatus(
+      final res = await context.read<FamilyApiService>().setFamilyMemberStatus(
             familyId,
             member.id,
             nextActive,
           );
+      if (!mounted) return;
+      final message = MemberStatusCopy.successMessage(
+        res.data,
+        nextActive: nextActive,
+        name: member.name,
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          action: nextActive
+              ? SnackBarAction(
+                  label: 'Link relationships',
+                  onPressed: () => context.openShell('/family/relationship'),
+                )
+              : null,
+        ),
+      );
+      await _refreshSurfacesAfterStatusChange();
       if (!mounted) return;
       await _load();
     } catch (e) {
@@ -920,7 +952,7 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
                                               value: 'toggle',
                                               child: Text(
                                                 m.isMembershipActive
-                                                    ? 'Deactivate'
+                                                    ? 'Remove'
                                                     : 'Activate',
                                               ),
                                             ),

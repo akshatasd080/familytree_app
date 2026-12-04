@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../app/theme.dart';
 import '../../../../core/mixins/family_id_reload_mixin.dart';
+import '../../../../core/utils/phone_utils.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
 import '../../../../core/widgets/responsive.dart';
 import '../../data/family_api_service.dart';
@@ -88,7 +89,7 @@ class _FamilyPrivacyScreenState extends State<FamilyPrivacyScreen>
               '')
           .toString()
           .replaceAll(RegExp(r'\D'), '');
-      if (!RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
+      if (!isValidIndianMobile(phone)) {
         setState(() {
           _saving = false;
           _error = 'Complete your profile phone before saving privacy';

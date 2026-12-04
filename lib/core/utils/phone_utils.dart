@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
-/// India phone normalization — mirrors Login.jsx / authController.
+/// Phone normalization for login / mobile fields.
+/// Accepts any 10-digit number (no 6–9 first-digit rule).
 String normalizeLoginIdentifier(String raw) {
   var loginId = raw.trim();
   var phone = loginId.replaceAll(RegExp(r'\D'), '');
@@ -10,17 +11,17 @@ String normalizeLoginIdentifier(String raw) {
   if (phone.length == 11 && phone.startsWith('0')) {
     phone = phone.substring(1);
   }
-  if (phone.length == 11 && RegExp(r'^[6-9]\d{9}').hasMatch(phone)) {
+  if (phone.length == 11 && RegExp(r'^\d{10}').hasMatch(phone)) {
     phone = phone.substring(0, 10);
   }
-  if (RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
+  if (RegExp(r'^\d{10}$').hasMatch(phone)) {
     loginId = phone;
   }
   return loginId;
 }
 
 bool isValidIndianMobile(String phone) =>
-    RegExp(r'^[6-9]\d{9}$').hasMatch(phone.replaceAll(RegExp(r'\D'), ''));
+    RegExp(r'^\d{10}$').hasMatch(phone.replaceAll(RegExp(r'\D'), ''));
 
 /// True when the value looks like a phone (digits / phone punctuation only).
 bool looksLikePhoneInput(String raw) {

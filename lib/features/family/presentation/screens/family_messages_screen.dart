@@ -444,13 +444,20 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
                 ),
                 if (_composeImagePath != null) ...[
                   const SizedBox(height: 12),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
+                  Container(
+                    width: double.infinity,
+                    constraints: const BoxConstraints(maxHeight: 420),
+                    decoration: BoxDecoration(
+                      color: AppTheme.softFill,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.borderSoft),
+                    ),
+                    clipBehavior: Clip.antiAlias,
                     child: Image.file(
                       File(_composeImagePath!),
-                      height: 180,
                       width: double.infinity,
-                      fit: BoxFit.cover,
+                      fit: BoxFit.contain,
+                      alignment: Alignment.center,
                     ),
                   ),
                 ],
@@ -856,13 +863,20 @@ class _NoticeCard extends StatelessWidget {
                 ],
                 if (image != null) ...[
                   const SizedBox(height: 12),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
+                  Container(
+                    width: double.infinity,
+                    constraints: const BoxConstraints(maxHeight: 420),
+                    decoration: BoxDecoration(
+                      color: AppTheme.softFill,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.borderSoft),
+                    ),
+                    clipBehavior: Clip.antiAlias,
                     child: Image.network(
                       image,
-                      height: 180,
                       width: double.infinity,
-                      fit: BoxFit.cover,
+                      fit: BoxFit.contain,
+                      alignment: Alignment.center,
                       errorBuilder: (_, _, _) => const SizedBox.shrink(),
                     ),
                   ),

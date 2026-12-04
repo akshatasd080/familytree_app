@@ -87,6 +87,8 @@ class FamilyApiService {
   ) =>
       _api.put('/families/$familyId/members/$memberId', data: payload);
 
+  /// Soft-remove (`isActive: false`) or reactivate. Remove cleans tree links and
+  /// shared surfaces; reactivate does not restore old links automatically.
   Future<Response> setFamilyMemberStatus(
     String familyId,
     String memberId,
@@ -107,7 +109,8 @@ class FamilyApiService {
         data: {'isAdmin': isAdmin},
       );
 
-  /// Soft-deactivates the member (no hard delete). Prefer [setFamilyMemberStatus].
+  /// Soft-remove alias (same as [setFamilyMemberStatus] with isActive: false).
+  /// Backend unlinks relationships and hides chats/rooms/media/events.
   Future<Response> removeFamilyMember(String familyId, String memberId) =>
       _api.delete('/families/$familyId/members/$memberId');
 
