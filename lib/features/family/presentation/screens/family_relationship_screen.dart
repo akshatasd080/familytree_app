@@ -272,127 +272,7 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
                       ),
                       if (_result != null && _result!.ok) ...[
                         const SizedBox(height: 16),
-                        FtSoftCard(
-                          child: Column(
-                            children: [
-                              Text(
-                                'For ${_result!.from?.name ?? 'Person A'}',
-                                style: AppTheme.body(
-                                  size: 12,
-                                  color: AppTheme.muted,
-                                  weight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                _result!.to?.name ?? 'Person B',
-                                style: AppTheme.display(size: 24),
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'is their',
-                                style: AppTheme.body(
-                                  size: 13,
-                                  color: AppTheme.muted,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'English',
-                                style: AppTheme.body(
-                                  size: 10,
-                                  weight: FontWeight.w700,
-                                  color: AppTheme.muted,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                _result!.title ?? _result!.label ?? 'Relative',
-                                style: AppTheme.display(
-                                  size: 22,
-                                  color: AppTheme.forestDark,
-                                ),
-                                textAlign: TextAlign.center,
-                              ),
-                              if ((_result!.hindi ?? '').isNotEmpty) ...[
-                                const SizedBox(height: 10),
-                                Text(
-                                  'हिंदी',
-                                  style: AppTheme.body(
-                                    size: 10,
-                                    weight: FontWeight.w700,
-                                    color: AppTheme.muted,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  _result!.hindi!,
-                                  style: AppTheme.body(
-                                    size: 20,
-                                    weight: FontWeight.w700,
-                                    color: AppTheme.forest,
-                                  ),
-                                  textAlign: TextAlign.center,
-                                ),
-                              ],
-                              if (_result!.degrees != null) ...[
-                                const SizedBox(height: 10),
-                                Text(
-                                  _result!.degrees == 0
-                                      ? 'Same person'
-                                      : '${_result!.degrees} step${_result!.degrees == 1 ? '' : 's'} on the tree',
-                                  style: AppTheme.body(
-                                    size: 12,
-                                    color: AppTheme.muted,
-                                  ),
-                                ),
-                              ],
-                              if (_result!.path.length >= 2) ...[
-                                const SizedBox(height: 16),
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    'Path',
-                                    style: AppTheme.body(
-                                      weight: FontWeight.w800,
-                                      size: 13,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 8,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    for (var i = 0;
-                                        i < _result!.path.length;
-                                        i++) ...[
-                                      if (i > 0)
-                                        Icon(
-                                          Icons.arrow_forward_rounded,
-                                          size: 16,
-                                          color: AppTheme.muted,
-                                        ),
-                                      _PathChip(member: _result!.path[i]),
-                                    ],
-                                  ],
-                                ),
-                                if (_result!.via.isNotEmpty) ...[
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    'Via: ${_result!.via.map((m) => m.name).join(', ')}',
-                                    style: AppTheme.body(
-                                      size: 12,
-                                      color: AppTheme.muted,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ],
-                          ),
-                        ),
+                        _RelationshipResultCard(result: _result!),
                       ],
                     ],
                   ),
@@ -596,28 +476,134 @@ class _PersonSearchSheetState extends State<_PersonSearchSheet> {
   }
 }
 
-class _PathChip extends StatelessWidget {
-  const _PathChip({required this.member});
+class _RelationshipResultCard extends StatelessWidget {
+  const _RelationshipResultCard({required this.result});
 
-  final FamilyMember member;
+  final RelationshipFindResult result;
 
   @override
   Widget build(BuildContext context) {
+    final from = result.from;
+    final to = result.to;
+    final english = result.title ?? result.label ?? 'Relative';
+    final hindi = (result.hindi ?? '').trim();
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(18, 22, 18, 20),
       decoration: BoxDecoration(
-        color: AppTheme.forest.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(999),
+        color: AppTheme.isDark
+            ? AppTheme.unreadFill
+            : const Color(0xFFF0F7F4),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppTheme.borderSoft),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Column(
         children: [
-          _Avatar(member: member, size: 22),
-          const SizedBox(width: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _ResultPersonColumn(
+                  member: from,
+                  label: 'PERSON A',
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 22),
+                child: Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 22,
+                  color: AppTheme.forest,
+                ),
+              ),
+              Expanded(
+                child: _ResultPersonColumn(
+                  member: to,
+                  label: 'PERSON B',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 28),
           Text(
-            member.name,
-            style: AppTheme.body(size: 12, weight: FontWeight.w700),
+            'ENGLISH',
+            style: AppTheme.body(
+              size: 11,
+              weight: FontWeight.w700,
+              color: AppTheme.muted,
+              height: 1.2,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            english,
+            style: AppTheme.display(
+              size: 34,
+              color: AppTheme.ink,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          if (hindi.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            Text(
+              'हिंदी',
+              style: AppTheme.body(
+                size: 11,
+                weight: FontWeight.w700,
+                color: AppTheme.muted,
+                height: 1.2,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              hindi,
+              style: AppTheme.display(
+                size: 30,
+                color: AppTheme.forest,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ],
+          const SizedBox(height: 22),
+          Text.rich(
+            TextSpan(
+              style: AppTheme.body(
+                size: 14,
+                color: AppTheme.inkSoft,
+                height: 1.45,
+              ),
+              children: [
+                TextSpan(
+                  text: to?.name ?? 'Person B',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const TextSpan(text: ' is the '),
+                TextSpan(
+                  text: english,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.forest,
+                  ),
+                ),
+                const TextSpan(text: ' of '),
+                TextSpan(
+                  text: from?.name ?? 'Person A',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                if (hindi.isNotEmpty) ...[
+                  const TextSpan(text: ' · '),
+                  TextSpan(
+                    text: hindi,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.forest,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            textAlign: TextAlign.center,
           ),
         ],
       ),
@@ -625,28 +611,86 @@ class _PathChip extends StatelessWidget {
   }
 }
 
+class _ResultPersonColumn extends StatelessWidget {
+  const _ResultPersonColumn({
+    required this.member,
+    required this.label,
+  });
+
+  final FamilyMember? member;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        _Avatar(member: member, size: 64, dualInitials: true),
+        const SizedBox(height: 10),
+        Text(
+          member?.name ?? '—',
+          style: AppTheme.body(
+            size: 15,
+            weight: FontWeight.w800,
+            color: AppTheme.ink,
+            height: 1.25,
+          ),
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          label,
+          style: AppTheme.body(
+            size: 10,
+            weight: FontWeight.w700,
+            color: AppTheme.muted,
+            height: 1.2,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.member, required this.size});
+  const _Avatar({
+    required this.member,
+    required this.size,
+    this.dualInitials = false,
+  });
 
   final FamilyMember? member;
   final double size;
+  final bool dualInitials;
+
+  String get _initials {
+    final name = (member?.name ?? '').trim();
+    if (name.isEmpty) return '?';
+    final parts = name
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (!dualInitials || parts.length == 1) {
+      return parts.first[0].toUpperCase();
+    }
+    return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
+  }
 
   @override
   Widget build(BuildContext context) {
     final url = mediaUrl(member?.avatar);
     return CircleAvatar(
       radius: size / 2,
-      backgroundColor: AppTheme.forest.withValues(alpha: 0.12),
+      backgroundColor: AppTheme.forest.withValues(alpha: dualInitials ? 0.85 : 0.12),
       backgroundImage: url != null ? NetworkImage(url) : null,
       child: url == null
           ? Text(
-              (member?.name.isNotEmpty == true)
-                  ? member!.name[0].toUpperCase()
-                  : '?',
+              _initials,
               style: AppTheme.body(
-                size: size * 0.35,
+                size: size * (dualInitials && _initials.length > 1 ? 0.28 : 0.35),
                 weight: FontWeight.w800,
-                color: AppTheme.forest,
+                color: dualInitials ? Colors.white : AppTheme.forest,
               ),
             )
           : null,

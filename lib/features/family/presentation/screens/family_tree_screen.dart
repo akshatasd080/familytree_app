@@ -1781,6 +1781,8 @@ MemberMap _memberToMap(FamilyMember m) => {
       'location': m.location,
       'isAdmin': m.isAdmin,
       'isOwner': m.isOwner,
+      'isAlive': m.isAlive,
+      'is_alive': m.isAlive,
       'invitePending': m.invitePending,
       'profileInfo': m.profileInfo,
       'profile_info': m.profileInfo,

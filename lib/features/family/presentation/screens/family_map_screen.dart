@@ -50,7 +50,7 @@ class FamilyMapScreen extends StatefulWidget {
 }
 
 class _FamilyMapScreenState extends State<FamilyMapScreen>
-    with FamilyIdReloadMixin {
+    with FamilyIdReloadMixin, TickerProviderStateMixin {
   final _mapController = MapController();
   final _search = TextEditingController();
   final _geocoder = GeocodeService();
@@ -59,8 +59,11 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
   List<_MapPin> _pins = const [];
   bool _loading = true;
   bool _geoLoading = false;
+  bool _mapReady = false;
+  bool _pendingFit = false;
   String? _activeId;
   String _query = '';
+  AnimationController? _flyAnim;
 
   static const _india = LatLng(22.9734, 78.6569);
 
@@ -76,16 +79,25 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
   @override
   void dispose() {
     stopWatchingFamilyId();
+    _flyAnim?.dispose();
     _search.dispose();
     _mapController.dispose();
     super.dispose();
   }
 
   String _locationText(FamilyMember m) {
-    final fromMember = (m.location ?? '').trim();
-    if (fromMember.isNotEmpty) return fromMember;
     final info = m.profileInfo;
-    return (info['location'] ?? '').toString().trim();
+    for (final raw in [
+      m.location,
+      info['location'],
+      info['city'],
+      info['address'],
+      info['hometown'],
+    ]) {
+      final text = (raw ?? '').toString().trim();
+      if (text.isNotEmpty) return text;
+    }
+    return '';
   }
 
   List<_MapPin> get _filteredPins {
@@ -108,6 +120,20 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
   List<FamilyMember> get _withLocation =>
       _members.where((m) => _locationText(m).isNotEmpty).toList();
 
+  List<FamilyMember> get _unresolvedLocation {
+    final pinned = _pins.map((p) => p.member.id).toSet();
+    return _withLocation.where((m) => !pinned.contains(m.id)).toList();
+  }
+
+  _MapPin? get _activePin {
+    final id = _activeId;
+    if (id == null) return null;
+    for (final p in _pins) {
+      if (p.member.id == id) return p;
+    }
+    return null;
+  }
+
   Future<void> _load() async {
     final session = context.read<FamilySessionProvider>();
     if (session.familyId == null) await session.loadMine();
@@ -119,8 +145,10 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
     }
     setState(() {
       _loading = true;
+      _mapReady = false;
       _pins = const [];
       _activeId = null;
+      _pendingFit = false;
     });
     try {
       final res =
@@ -143,7 +171,12 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
       });
       await _geocodeMembers(members);
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not load family members')),
+        );
+      }
     }
   }
 
@@ -153,10 +186,18 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
         .where((e) => e.$2.isNotEmpty)
         .toList();
     if (withLoc.isEmpty) {
-      if (mounted) setState(() => _pins = const []);
+      if (mounted) {
+        setState(() {
+          _pins = const [];
+          _geoLoading = false;
+        });
+      }
       return;
     }
-    setState(() => _geoLoading = true);
+    setState(() {
+      _geoLoading = true;
+      _pins = const [];
+    });
     final pins = <_MapPin>[];
     for (var i = 0; i < withLoc.length; i++) {
       final member = withLoc[i].$1;
@@ -173,49 +214,139 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
           color: _markerColors[i % _markerColors.length],
         ),
       );
+      // Show pins as they resolve so the map isn't empty until the last one.
+      setState(() => _pins = List<_MapPin>.from(pins));
     }
     if (!mounted) return;
-    setState(() {
-      _pins = pins;
-      _geoLoading = false;
-    });
+    setState(() => _geoLoading = false);
+    _scheduleFitAll();
+  }
+
+  void _onMapReady() {
+    _mapReady = true;
+    if (_pendingFit || _pins.isNotEmpty) {
+      _pendingFit = false;
+      // Defer so tiles finish first frame (flutter_map #1507).
+      Future<void>.delayed(const Duration(milliseconds: 80), () {
+        if (mounted) _fitAll(animated: false);
+      });
+    }
+  }
+
+  void _scheduleFitAll() {
+    if (!_mapReady) {
+      _pendingFit = true;
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _fitAll();
+      if (mounted) _fitAll(animated: false);
     });
   }
 
-  void _mapStillLoadingSnack() {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Map is still loading')),
-    );
-  }
-
-  void _fitAll() {
+  void _fitAll({bool animated = true}) {
     if (_pins.isEmpty) return;
+    if (!_mapReady) {
+      _pendingFit = true;
+      return;
+    }
     try {
       if (_pins.length == 1) {
-        _mapController.move(_pins.first.point, 11);
+        if (animated) {
+          _flyTo(_pins.first.point, 11);
+        } else {
+          _mapController.move(_pins.first.point, 11);
+        }
         return;
       }
       final bounds = LatLngBounds.fromPoints(
         _pins.map((p) => p.point).toList(),
       );
       _mapController.fitCamera(
-        CameraFit.bounds(bounds: bounds, padding: const EdgeInsets.all(48)),
+        CameraFit.bounds(
+          bounds: bounds,
+          padding: const EdgeInsets.all(48),
+          maxZoom: 12,
+        ),
       );
     } catch (_) {
-      _mapStillLoadingSnack();
+      _pendingFit = true;
     }
   }
 
-  void _focusPin(_MapPin pin) {
-    setState(() => _activeId = pin.member.id);
-    try {
-      _mapController.move(pin.point, 12);
-    } catch (_) {
-      _mapStillLoadingSnack();
+  Future<void> _flyTo(LatLng dest, double zoom) async {
+    if (!_mapReady) {
+      _pendingFit = true;
+      return;
     }
+    _flyAnim?.dispose();
+    final start = _mapController.camera.center;
+    final startZoom = _mapController.camera.zoom;
+    final anim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 800),
+    );
+    _flyAnim = anim;
+    final curved = CurvedAnimation(parent: anim, curve: Curves.easeInOut);
+    void tick() {
+      final t = curved.value;
+      final lat = start.latitude + (dest.latitude - start.latitude) * t;
+      final lng = start.longitude + (dest.longitude - start.longitude) * t;
+      final z = startZoom + (zoom - startZoom) * t;
+      _mapController.move(LatLng(lat, lng), z);
+    }
+
+    curved.addListener(tick);
+    try {
+      await anim.forward();
+    } finally {
+      curved.removeListener(tick);
+      anim.dispose();
+      if (identical(_flyAnim, anim)) _flyAnim = null;
+    }
+  }
+
+  Future<void> _focusPin(_MapPin pin) async {
+    setState(() => _activeId = pin.member.id);
+    await _flyTo(pin.point, 12);
+  }
+
+  Future<void> _focusMember(FamilyMember member) async {
+    for (final pin in _pins) {
+      if (pin.member.id == member.id) {
+        await _focusPin(pin);
+        return;
+      }
+    }
+    final text = _locationText(member);
+    if (text.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No location saved for ${member.name}')),
+      );
+      return;
+    }
+    setState(() => _geoLoading = true);
+    final geo = await _geocoder.geocodePlace(text);
+    if (!mounted) return;
+    setState(() => _geoLoading = false);
+    if (geo == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not find "$text" on the map')),
+      );
+      return;
+    }
+    final color = _markerColors[_pins.length % _markerColors.length];
+    final pin = _MapPin(
+      member: member,
+      point: LatLng(geo.lat, geo.lng),
+      locationText: text,
+      resolvedLabel: geo.label,
+      color: color,
+    );
+    setState(() {
+      _pins = [..._pins.where((p) => p.member.id != member.id), pin];
+    });
+    await _focusPin(pin);
   }
 
   @override
@@ -289,6 +420,7 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
                               ? _pins.first.point
                               : _india,
                           initialZoom: _pins.isNotEmpty ? 5 : 4.5,
+                          onMapReady: _onMapReady,
                           interactionOptions: const InteractionOptions(
                             flags: InteractiveFlag.all &
                                 ~InteractiveFlag.rotate,
@@ -309,7 +441,9 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
                                   width: _activeId == pin.member.id ? 48 : 42,
                                   height:
                                       _activeId == pin.member.id ? 56 : 50,
+                                  alignment: Alignment.bottomCenter,
                                   child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
                                     onTap: () => _focusPin(pin),
                                     child: _PinMarker(
                                       pin: pin,
@@ -322,6 +456,16 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
                           ),
                         ],
                       ),
+                      if (_activePin != null)
+                        Positioned(
+                          left: 12,
+                          right: 12,
+                          bottom: 16,
+                          child: _ActivePinCard(
+                            pin: _activePin!,
+                            onClose: () => setState(() => _activeId = null),
+                          ),
+                        ),
                       Positioned(
                         top: 10,
                         left: 10,
@@ -537,6 +681,17 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
                                     ],
                                   ),
                                 ),
+                              if (_filteredPins.isNotEmpty) ...[
+                                Text(
+                                  'ON MAP (${_filteredPins.length})',
+                                  style: AppTheme.body(
+                                    size: 11,
+                                    weight: FontWeight.w800,
+                                    color: AppTheme.forest,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                              ],
                               ..._filteredPins.map((pin) {
                                 final active =
                                     _activeId == pin.member.id;
@@ -633,6 +788,56 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
                                   ),
                                 );
                               }),
+                              if (!_geoLoading &&
+                                  _unresolvedLocation.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  'COULDN\'T PLACE (${_unresolvedLocation.length})',
+                                  style: AppTheme.body(
+                                    size: 11,
+                                    weight: FontWeight.w800,
+                                    color: const Color(0xFFB45309),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Tap to retry locating them on the map',
+                                  style: AppTheme.body(
+                                    size: 11,
+                                    color: AppTheme.muted,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                ..._unresolvedLocation.map((m) {
+                                  return ListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    onTap: () => _focusMember(m),
+                                    leading: Icon(
+                                      Icons.refresh_rounded,
+                                      color: AppTheme.forest,
+                                    ),
+                                    title: Text(
+                                      m.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTheme.body(
+                                        weight: FontWeight.w700,
+                                        size: 13,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      _locationText(m),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTheme.body(
+                                        size: 11,
+                                        color: AppTheme.muted,
+                                      ),
+                                    ),
+                                  );
+                                }),
+                              ],
                               if (_missing.isNotEmpty) ...[
                                 const SizedBox(height: 8),
                                 Text(
@@ -645,9 +850,26 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
                                 ),
                                 const SizedBox(height: 6),
                                 ..._missing.take(8).map((m) {
+                                  final color = _markerColors[
+                                      m.name.hashCode.abs() %
+                                          _markerColors.length];
                                   return ListTile(
                                     dense: true,
                                     contentPadding: EdgeInsets.zero,
+                                    leading: CircleAvatar(
+                                      radius: 16,
+                                      backgroundColor:
+                                          color.withValues(alpha: 0.18),
+                                      child: Text(
+                                        m.name.isNotEmpty
+                                            ? m.name[0].toUpperCase()
+                                            : '?',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          color: color,
+                                        ),
+                                      ),
+                                    ),
                                     title: Text(
                                       m.name,
                                       maxLines: 1,
@@ -687,6 +909,75 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
                 ),
               ],
             ),
+    );
+  }
+}
+
+class _ActivePinCard extends StatelessWidget {
+  const _ActivePinCard({required this.pin, required this.onClose});
+
+  final _MapPin pin;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = mediaUrl(pin.member.avatar);
+    return Material(
+      elevation: 8,
+      borderRadius: BorderRadius.circular(16),
+      color: AppTheme.card,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              radius: 22,
+              backgroundColor: pin.color.withValues(alpha: 0.18),
+              backgroundImage: url != null ? NetworkImage(url) : null,
+              child: url == null
+                  ? Text(
+                      pin.member.name.isNotEmpty
+                          ? pin.member.name[0].toUpperCase()
+                          : '?',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: pin.color,
+                      ),
+                    )
+                  : null,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    pin.member.name,
+                    style: AppTheme.body(weight: FontWeight.w800, size: 14),
+                  ),
+                  if ((pin.member.relationship ?? '').trim().isNotEmpty)
+                    Text(
+                      pin.member.relationship!,
+                      style: AppTheme.body(size: 11, color: AppTheme.muted),
+                    ),
+                  const SizedBox(height: 4),
+                  Text(
+                    pin.locationText,
+                    style: AppTheme.body(size: 12, weight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: onClose,
+              icon: Icon(Icons.close_rounded, color: AppTheme.muted),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

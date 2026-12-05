@@ -205,10 +205,21 @@ class FamilyGraphViewState extends State<FamilyGraphView> {
 
     const pad = 28.0;
     const header = 56.0;
-    const footer = 40.0;
+    const footer = 168.0;
     final width = layout.width + pad * 2;
     final height = layout.height + header + footer;
     const pixelRatio = 2.0;
+
+    final avatarByUrl = <String, ui.Image>{};
+    final urls = <String>{};
+    for (final node in layout.nodes) {
+      final url = _nodeAvatarUrl(node);
+      if (url != null) urls.add(url);
+    }
+    await Future.wait(urls.map((url) async {
+      final img = await _loadNetworkUiImage(url);
+      if (img != null) avatarByUrl[url] = img;
+    }));
 
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
@@ -279,8 +290,15 @@ class FamilyGraphViewState extends State<FamilyGraphView> {
       final w = (node['w'] as num?)?.toDouble() ?? nodeW;
       final h = (node['h'] as num?)?.toDouble() ?? nodeH;
       final name = (node['name'] ?? 'Member').toString();
-      final role = (node['treeRole'] ?? node['relationship'] ?? 'Family').toString();
+      final role =
+          (node['treeRole'] ?? node['relationship'] ?? 'Family').toString();
       final isMe = _nodeIsMe(node);
+      final gender = _nodeGenderKey(node);
+      final isMale = gender == 'male' || gender == 'm';
+      final isFemale = gender == 'female' || gender == 'f';
+      final alive = _nodeIsAlive(node);
+      final avatarUrl = _nodeAvatarUrl(node);
+      final avatarImage = avatarUrl == null ? null : avatarByUrl[avatarUrl];
       final rrect = RRect.fromRectAndRadius(
         Rect.fromLTWH(x, y, w, h),
         const Radius.circular(12),
@@ -295,6 +313,40 @@ class FamilyGraphViewState extends State<FamilyGraphView> {
           ..style = PaintingStyle.stroke
           ..strokeWidth = isMe ? 2.5 : 1.5,
       );
+
+      const avatarR = 18.0;
+      final avatarCenter = Offset(x + 14 + avatarR, y + 16 + avatarR);
+      canvas.drawCircle(
+        avatarCenter,
+        avatarR,
+        Paint()..color = AppTheme.forest.withValues(alpha: 0.12),
+      );
+      if (avatarImage != null) {
+        _paintCircleImage(canvas, avatarImage, avatarCenter, avatarR);
+      } else {
+        final initial = TextPainter(
+          text: TextSpan(
+            text: name.isNotEmpty ? name[0].toUpperCase() : '?',
+            style: TextStyle(
+              color: AppTheme.forest,
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              height: 1.1,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        initial.paint(
+          canvas,
+          Offset(
+            avatarCenter.dx - initial.width / 2,
+            avatarCenter.dy - initial.height / 2,
+          ),
+        );
+      }
+
+      final textLeft = x + 14 + avatarR * 2 + 10;
+      final textMaxW = math.max(40.0, w - (textLeft - x) - 14);
       final nameTp = TextPainter(
         text: TextSpan(
           text: name,
@@ -307,8 +359,8 @@ class FamilyGraphViewState extends State<FamilyGraphView> {
         textDirection: TextDirection.ltr,
         maxLines: 1,
         ellipsis: '…',
-      )..layout(maxWidth: w - 24);
-      nameTp.paint(canvas, Offset(x + 14, y + 28));
+      )..layout(maxWidth: textMaxW);
+      nameTp.paint(canvas, Offset(textLeft, y + 18));
       final roleTp = TextPainter(
         text: TextSpan(
           text: isMe ? 'You' : role,
@@ -321,24 +373,60 @@ class FamilyGraphViewState extends State<FamilyGraphView> {
         textDirection: TextDirection.ltr,
         maxLines: 1,
         ellipsis: '…',
-      )..layout(maxWidth: w - 24);
-      roleTp.paint(canvas, Offset(x + 14, y + 48));
+      )..layout(maxWidth: textMaxW);
+      roleTp.paint(canvas, Offset(textLeft, y + 38));
+
+      if (isMale || isFemale) {
+        final badgeCenter = Offset(
+          avatarCenter.dx + avatarR - 4,
+          avatarCenter.dy + avatarR - 4,
+        );
+        canvas.drawCircle(badgeCenter, 8, Paint()..color = Colors.white);
+        canvas.drawCircle(
+          badgeCenter,
+          8,
+          Paint()
+            ..color = const Color(0xFFE2E8F0)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1,
+        );
+        final mark = TextPainter(
+          text: TextSpan(
+            text: isMale ? '+' : '−',
+            style: TextStyle(
+              color: isMale
+                  ? const Color(0xFFDC2626)
+                  : const Color(0xFF2563EB),
+              fontSize: 11,
+              fontWeight: FontWeight.w900,
+              height: 1,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        mark.paint(
+          canvas,
+          Offset(
+            badgeCenter.dx - mark.width / 2,
+            badgeCenter.dy - mark.height / 2,
+          ),
+        );
+      }
+
+      if (!alive) {
+        final dot = Offset(x + w - 12, y + 12);
+        canvas.drawCircle(dot, 6, Paint()..color = Colors.white);
+        canvas.drawCircle(dot, 5, Paint()..color = const Color(0xFFEF4444));
+      }
     }
 
     canvas.restore();
 
-    final legend = TextPainter(
-      text: const TextSpan(
-        text: 'Blue: parent – child     Rose: spouse     Violet: siblings',
-        style: TextStyle(
-          color: Color(0xFF475569),
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout(maxWidth: width - pad * 2);
-    legend.paint(canvas, Offset(pad, height - 28));
+    _paintExportIdentification(
+      canvas,
+      origin: Offset(pad, height - footer + 12),
+      theme: theme,
+    );
 
     final picture = recorder.endRecording();
     final image = await picture.toImage(
@@ -346,6 +434,10 @@ class FamilyGraphViewState extends State<FamilyGraphView> {
       (height * pixelRatio).ceil(),
     );
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    for (final img in avatarByUrl.values) {
+      img.dispose();
+    }
+    image.dispose();
     if (bytes == null) throw Exception('Could not download the tree');
 
     final safe = familyName.replaceAll(RegExp(r'[^\w\- ]+'), '').trim();
@@ -368,6 +460,225 @@ class FamilyGraphViewState extends State<FamilyGraphView> {
     final userId = (node['userId'] ?? node['user_id'] ?? '').toString();
     final id = (node['id'] ?? '').toString();
     return userId == me || id == me;
+  }
+
+  String? _nodeAvatarUrl(Map<String, dynamic> node) {
+    final profile = node['profileInfo'] ?? node['profile_info'];
+    final fromProfile = profile is Map
+        ? (profile['avatar'] ?? profile['profileImage'])?.toString()
+        : null;
+    final direct = mediaUrl(node['avatar']?.toString()) ?? mediaUrl(fromProfile);
+    if (direct != null) return direct;
+    final id = (node['id'] ?? '').toString();
+    for (final m in widget.members) {
+      if (m.id != id) continue;
+      return mediaUrl(m.avatar) ??
+          mediaUrl(m.profileInfo['avatar']?.toString()) ??
+          mediaUrl(m.profileInfo['profileImage']?.toString());
+    }
+    return null;
+  }
+
+  Future<ui.Image?> _loadNetworkUiImage(String url) async {
+    try {
+      final client = HttpClient();
+      try {
+        final request = await client
+            .getUrl(Uri.parse(url))
+            .timeout(const Duration(seconds: 8));
+        final response =
+            await request.close().timeout(const Duration(seconds: 8));
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          return null;
+        }
+        final builder = BytesBuilder(copy: false);
+        await for (final chunk in response) {
+          builder.add(chunk);
+        }
+        final bytes = builder.takeBytes();
+        if (bytes.isEmpty) return null;
+        final codec = await ui.instantiateImageCodec(
+          bytes,
+          targetWidth: 96,
+          targetHeight: 96,
+        );
+        final frame = await codec.getNextFrame();
+        return frame.image;
+      } finally {
+        client.close(force: true);
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _paintCircleImage(
+    Canvas canvas,
+    ui.Image image,
+    Offset center,
+    double radius,
+  ) {
+    final dst = Rect.fromCircle(center: center, radius: radius);
+    final src = Rect.fromLTWH(
+      0,
+      0,
+      image.width.toDouble(),
+      image.height.toDouble(),
+    );
+    final scale = math.max(dst.width / src.width, dst.height / src.height);
+    final draw = Rect.fromCenter(
+      center: center,
+      width: src.width * scale,
+      height: src.height * scale,
+    );
+    canvas.save();
+    canvas.clipPath(Path()..addOval(dst));
+    canvas.drawImageRect(
+      image,
+      src,
+      draw,
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+    canvas.restore();
+  }
+
+  String _nodeGenderKey(Map<String, dynamic> node) {
+    final profile = node['profileInfo'] ?? node['profile_info'];
+    final fromProfile = profile is Map ? profile['gender'] : null;
+    return (node['gender'] ?? fromProfile ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
+  }
+
+  bool _nodeIsAlive(Map<String, dynamic> node) {
+    final raw = node['isAlive'] ?? node['is_alive'];
+    if (raw is bool) return raw;
+    if (raw == null) {
+      final id = (node['id'] ?? '').toString();
+      for (final m in widget.members) {
+        if (m.id == id) return m.isAlive;
+      }
+      return true;
+    }
+    final s = raw.toString().trim().toLowerCase();
+    if (s == 'false' || s == '0' || s == 'no' || s == 'deceased') return false;
+    return true;
+  }
+
+  void _paintExportIdentification(
+    Canvas canvas, {
+    required Offset origin,
+    required TreeTheme theme,
+  }) {
+    const cardW = 148.0;
+    const cardH = 142.0;
+    final card = RRect.fromRectAndRadius(
+      Rect.fromLTWH(origin.dx, origin.dy, cardW, cardH),
+      const Radius.circular(14),
+    );
+    canvas.drawRRect(card, Paint()..color = theme.cardBg.withValues(alpha: 0.98));
+    canvas.drawRRect(
+      card,
+      Paint()
+        ..color = theme.cardBorder
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+
+    var y = origin.dy + 12;
+    void paintLineRow(Color color, String label) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(origin.dx + 12, y + 5, 14, 3),
+          const Radius.circular(99),
+        ),
+        Paint()..color = color,
+      );
+      final tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: TextStyle(
+            color: theme.cardMuted,
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: cardW - 40);
+      tp.paint(canvas, Offset(origin.dx + 32, y));
+      y += 16;
+    }
+
+    void paintGenderRow(String symbol, Color color, String label) {
+      final c = Offset(origin.dx + 20, y + 7);
+      canvas.drawCircle(c, 8, Paint()..color = Colors.white);
+      canvas.drawCircle(
+        c,
+        8,
+        Paint()
+          ..color = const Color(0xFFE2E8F0)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+      final mark = TextPainter(
+        text: TextSpan(
+          text: symbol,
+          style: TextStyle(
+            color: color,
+            fontSize: 11,
+            fontWeight: FontWeight.w900,
+            height: 1,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      mark.paint(canvas, Offset(c.dx - mark.width / 2, c.dy - mark.height / 2));
+      final tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: TextStyle(
+            color: theme.cardMuted,
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: cardW - 40);
+      tp.paint(canvas, Offset(origin.dx + 34, y));
+      y += 18;
+    }
+
+    paintLineRow(theme.lines.parent, 'Parent–child');
+    paintLineRow(theme.lines.spouse, 'Spouse');
+    paintLineRow(theme.lines.sibling, 'Siblings');
+
+    y += 2;
+    canvas.drawLine(
+      Offset(origin.dx + 12, y),
+      Offset(origin.dx + cardW - 12, y),
+      Paint()..color = theme.cardBorder,
+    );
+    y += 8;
+
+    paintGenderRow('+', const Color(0xFFDC2626), 'Male');
+    paintGenderRow('−', const Color(0xFF2563EB), 'Female');
+
+    final dot = Offset(origin.dx + 20, y + 7);
+    canvas.drawCircle(dot, 6, Paint()..color = Colors.white);
+    canvas.drawCircle(dot, 5, Paint()..color = const Color(0xFFEF4444));
+    final notAlive = TextPainter(
+      text: TextSpan(
+        text: 'Not alive',
+        style: TextStyle(
+          color: theme.cardMuted,
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: cardW - 40);
+    notAlive.paint(canvas, Offset(origin.dx + 34, y));
   }
 
   @override
@@ -988,6 +1299,8 @@ MemberMap _memberToMap(FamilyMember m) => {
       'phone': m.phone,
       'avatar': m.avatar,
       'gender': m.gender,
+      'isAlive': m.isAlive,
+      'is_alive': m.isAlive,
       'profileInfo': m.profileInfo,
       'profile_info': m.profileInfo,
     };
