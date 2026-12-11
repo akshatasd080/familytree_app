@@ -110,6 +110,9 @@ class ApiClient {
     if (data is Map) {
       message = (data['message'] ?? data['error'] ?? message).toString();
       code = data['code']?.toString();
+    } else if (_isConnectivityFailure(e)) {
+      message =
+          'Unable to connect to the server. Please try again in a moment';
     }
     if (kDebugMode) {
       debugPrint('API error ${e.response?.statusCode}: $message');
@@ -120,5 +123,25 @@ class ApiClient {
       code: code,
       data: data,
     );
+  }
+
+  bool _isConnectivityFailure(DioException e) {
+    switch (e.type) {
+      case DioExceptionType.connectionTimeout:
+      case DioExceptionType.sendTimeout:
+      case DioExceptionType.receiveTimeout:
+      case DioExceptionType.connectionError:
+        return true;
+      case DioExceptionType.unknown:
+        final raw = '${e.error ?? ''} ${e.message ?? ''}'.toLowerCase();
+        return raw.contains('socket') ||
+            raw.contains('network') ||
+            raw.contains('timed out') ||
+            raw.contains('timeout') ||
+            raw.contains('failed host lookup') ||
+            raw.contains('connection');
+      default:
+        return false;
+    }
   }
 }

@@ -22,8 +22,6 @@ import '../widgets/name_tree_view.dart';
 import '../widgets/root_tree_view.dart';
 import '../widgets/tree_member_profile_sheet.dart';
 
-const _maxAncestorDepth = 12;
-
 class FamilyTreeScreen extends StatefulWidget {
   const FamilyTreeScreen({super.key});
 
@@ -913,18 +911,6 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
     await storeTreeThemeId(chosen);
   }
 
-  void _addPreviousGeneration() {
-    if (_ancestorDepth >= _maxAncestorDepth) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Maximum $_maxAncestorDepth ancestor generations'),
-        ),
-      );
-      return;
-    }
-    setState(() => _ancestorDepth += 1);
-  }
-
   @override
   Widget build(BuildContext context) {
     context.watch<ThemeSettingsProvider>();
@@ -1548,102 +1534,6 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
                                           ),
                                       ],
                                     ),
-                                    if (_viewMode == 'generations') ...[
-                                      const SizedBox(height: 8),
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: DropdownButtonFormField<String>(
-                                              value: _generationFilter,
-                                              decoration: const InputDecoration(
-                                                isDense: true,
-                                                contentPadding:
-                                                    EdgeInsets.symmetric(
-                                                  horizontal: 10,
-                                                  vertical: 8,
-                                                ),
-                                              ),
-                                              items: [
-                                                const DropdownMenuItem(
-                                                  value: 'all',
-                                                  child: Text('All generations'),
-                                                ),
-                                                for (final layer
-                                                    in _generationData.layers)
-                                                  DropdownMenuItem(
-                                                    value: layer.level.toString(),
-                                                    child: Text(
-                                                      layer.title.replaceFirst(
-                                                        RegExp(r'^Generation\s+',
-                                                            caseSensitive:
-                                                                false),
-                                                        'Gen ',
-                                                      ),
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                    ),
-                                                  ),
-                                              ],
-                                              onChanged: (v) {
-                                                if (v == null) return;
-                                                setState(
-                                                  () => _generationFilter = v,
-                                                );
-                                              },
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          OutlinedButton.icon(
-                                            onPressed: _ancestorDepth >=
-                                                    _maxAncestorDepth
-                                                ? null
-                                                : _addPreviousGeneration,
-                                            icon: const Icon(Icons.add, size: 16),
-                                            label: Text(
-                                              'Add gen $_ancestorDepth/$_maxAncestorDepth',
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 8),
-                                      SizedBox(
-                                        height: 32,
-                                        child: ListView(
-                                          scrollDirection: Axis.horizontal,
-                                          children: [
-                                            _GenChip(
-                                              label: 'All',
-                                              selected:
-                                                  _generationFilter == 'all',
-                                              onTap: () => setState(
-                                                () => _generationFilter = 'all',
-                                              ),
-                                            ),
-                                            for (final layer
-                                                in _generationData.layers)
-                                              Padding(
-                                                padding: const EdgeInsets.only(
-                                                  left: 6,
-                                                ),
-                                                child: _GenChip(
-                                                  label:
-                                                      '${layer.title.replaceFirst(RegExp(r'^Generation\s+', caseSensitive: false), 'Gen ')} ${layer.members.length}',
-                                                  selected: _generationFilter ==
-                                                      layer.level.toString(),
-                                                  onTap: () => setState(() {
-                                                    final key =
-                                                        layer.level.toString();
-                                                    _generationFilter =
-                                                        _generationFilter == key
-                                                            ? 'all'
-                                                            : key;
-                                                  }),
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
                                     const SizedBox(height: 6),
                                     Text(
                                       hint,
@@ -1992,28 +1882,6 @@ class _ModeToggle extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _GenChip extends StatelessWidget {
-  const _GenChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return ChoiceChip(
-      label: Text(label, style: const TextStyle(fontSize: 11)),
-      selected: selected,
-      onSelected: (_) => onTap(),
-      visualDensity: VisualDensity.compact,
     );
   }
 }

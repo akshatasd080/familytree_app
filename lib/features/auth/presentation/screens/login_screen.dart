@@ -172,7 +172,7 @@ class _LoginScreenState extends State<LoginScreen> {
         _error = e.message;
       });
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = _friendlyError(e));
     } finally {
       if (mounted) setState(() => _signingIn = false);
     }
@@ -220,10 +220,23 @@ class _LoginScreenState extends State<LoginScreen> {
     } on ApiException catch (e) {
       setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = _friendlyError(e));
     } finally {
       if (mounted) setState(() => _lookupLoading = false);
     }
+  }
+
+  String _friendlyError(Object e) {
+    final raw = e.toString().toLowerCase();
+    if (raw.contains('timeout') ||
+        raw.contains('timed out') ||
+        raw.contains('socket') ||
+        raw.contains('connection') ||
+        raw.contains('network') ||
+        raw.contains('failed host lookup')) {
+      return 'Unable to connect to the server. Please try again in a moment';
+    }
+    return e.toString();
   }
 
   List<Map<String, dynamic>> _parseFamilyList(dynamic data) {

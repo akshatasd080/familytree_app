@@ -115,89 +115,11 @@ class PublicHomeScreen extends StatelessWidget {
               onPressed: () => context.go('/login'),
               child: const Text('Find my family / Sign in'),
             ),
-            const SizedBox(height: 28),
-            Text('Everything your family needs',
-                style: AppTheme.display(size: 22)),
-            const SizedBox(height: 12),
-            ...const [
-              _Feature(
-                Icons.account_tree,
-                'Interactive family tree',
-                'See generations and explore each member’s branch.',
-              ),
-              _Feature(
-                Icons.groups,
-                'Members & invites',
-                'Add relatives with OTP and approve join requests.',
-              ),
-              _Feature(
-                Icons.photo_library,
-                'Media & memories',
-                'Share photos, like, comment — a private family feed.',
-              ),
-              _Feature(
-                Icons.map_outlined,
-                'Family map',
-                'Pin where everyone lives with quick search.',
-              ),
-              _Feature(
-                Icons.event,
-                'Events & birthdays',
-                'Never miss a celebration across the tree.',
-              ),
-              _Feature(
-                Icons.shield_outlined,
-                'Private & secure',
-                'OTP verification and admin-approved joins.',
-              ),
-            ],
           ],
                 ),
               ),
             );
           },
-        ),
-      ),
-    );
-  }
-}
-
-class _Feature extends StatelessWidget {
-  const _Feature(this.icon, this.title, this.desc);
-
-  final IconData icon;
-  final String title;
-  final String desc;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: FtSectionCard(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: AppTheme.emerald100,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: AppTheme.forest, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: AppTheme.body(weight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text(desc, style: AppTheme.body(size: 12, color: AppTheme.muted)),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );
