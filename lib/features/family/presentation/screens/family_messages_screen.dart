@@ -27,6 +27,7 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
   List<FamilySummary> _families = const [];
   String? _familyId;
   List<Map<String, dynamic>> _notices = const [];
+  List<Map<String, dynamic>> _members = const [];
   bool _canPost = false;
   bool _isAdmin = false;
   String _viewerId = '';
@@ -36,6 +37,9 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
   String? _markedKey;
 
   final _composeBody = TextEditingController();
+  final _memberSearch = TextEditingController();
+  String _audience = 'ALL';
+  List<String> _recipientIds = const [];
   String? _composeImagePath;
   bool _composeSaving = false;
   String? _composeError;
@@ -53,6 +57,7 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
   void dispose() {
     stopWatchingFamilyId();
     _composeBody.dispose();
+    _memberSearch.dispose();
     super.dispose();
   }
 
@@ -99,8 +104,18 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
         _loading = false;
         _error = e.toString();
         _notices = const [];
+        _members = const [];
       });
     }
+  }
+
+  List<Map<String, dynamic>> _parseMembers(dynamic raw) {
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .where((m) => (m['userId']?.toString() ?? '').isNotEmpty)
+        .toList();
   }
 
   Future<void> _loadNotices() async {
@@ -110,6 +125,7 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
       setState(() {
         _loading = false;
         _notices = const [];
+        _members = const [];
         _canPost = false;
         _isAdmin = false;
         _viewerId = '';
@@ -134,6 +150,7 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
+        _members = _parseMembers(data['members']);
         _canPost = data['canPost'] == true;
         _isAdmin = data['isAdmin'] == true;
         _viewerId = data['viewerId']?.toString() ?? '';
@@ -146,6 +163,7 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
       setState(() {
         _error = e.toString();
         _notices = const [];
+        _members = const [];
         _canPost = false;
         _isAdmin = false;
         _viewerId = '';
@@ -210,7 +228,10 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
       _composeError = null;
       _composeSaving = false;
       _composeImagePath = null;
+      _audience = 'ALL';
+      _recipientIds = const [];
       _composeBody.clear();
+      _memberSearch.clear();
     });
   }
 
@@ -220,7 +241,38 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
       _composeError = null;
       _composeSaving = false;
       _composeImagePath = null;
+      _audience = 'ALL';
+      _recipientIds = const [];
       _composeBody.clear();
+      _memberSearch.clear();
+    });
+  }
+
+  void _toggleRecipient(String userId) {
+    if (userId.isEmpty) return;
+    final next = List<String>.from(_recipientIds);
+    if (next.contains(userId)) {
+      next.remove(userId);
+    } else {
+      next.add(userId);
+    }
+    setState(() => _recipientIds = next);
+  }
+
+  void _toggleAllFiltered(List<Map<String, dynamic>> filtered) {
+    final ids = filtered
+        .map((m) => m['userId']?.toString() ?? '')
+        .where((id) => id.isNotEmpty)
+        .toList();
+    if (ids.isEmpty) return;
+    final allSelected = ids.every(_recipientIds.contains);
+    setState(() {
+      if (allSelected) {
+        _recipientIds =
+            _recipientIds.where((id) => !ids.contains(id)).toList();
+      } else {
+        _recipientIds = {..._recipientIds, ...ids}.toList();
+      }
     });
   }
 
@@ -254,6 +306,10 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
       setState(() => _composeError = 'Write a message first.');
       return;
     }
+    if (_audience == 'SELECTED' && _recipientIds.isEmpty) {
+      setState(() => _composeError = 'Select at least one person.');
+      return;
+    }
     if (familyId == null) return;
     setState(() {
       _composeSaving = true;
@@ -264,24 +320,37 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
             familyId,
             body: text,
             imagePath: _composeImagePath,
+            audience: _audience,
+            recipientIds: _recipientIds,
           );
       final data = res.data is Map
           ? Map<String, dynamic>.from(res.data as Map)
           : <String, dynamic>{};
       final notice = data['notice'];
+      final selectedCount = _recipientIds.length;
+      final wasSelected = _audience == 'SELECTED';
       if (!mounted) return;
       setState(() {
         _composeOpen = false;
         _composeSaving = false;
         _composeImagePath = null;
+        _audience = 'ALL';
+        _recipientIds = const [];
         _composeBody.clear();
+        _memberSearch.clear();
         if (notice is Map) {
           _notices = [Map<String, dynamic>.from(notice), ..._notices];
         }
       });
       context.read<FamilyNoticesUnreadProvider>().refresh();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Important message posted.')),
+        SnackBar(
+          content: Text(
+            wasSelected
+                ? 'Sent to $selectedCount ${selectedCount == 1 ? 'person' : 'people'}.'
+                : 'Important message posted.',
+          ),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
@@ -339,6 +408,13 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
   }
 
   Widget _buildComposeBody() {
+    final canSubmit = !_composeSaving &&
+        _composeBody.text.trim().isNotEmpty &&
+        (_audience != 'SELECTED' || _recipientIds.isNotEmpty);
+    final postLabel = _audience == 'SELECTED' && _recipientIds.isNotEmpty
+        ? 'Send to ${_recipientIds.length}'
+        : (_composeSaving ? 'Posting…' : 'Post');
+
     return ColoredBox(
       color: AppTheme.shellBg,
       child: ListView(
@@ -375,6 +451,7 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
                   maxLines: 6,
                   minLines: 5,
                   maxLength: 2000,
+                  onChanged: (_) => setState(() {}),
                   style: TextStyle(
                     fontSize: 15,
                     color: AppTheme.ink,
@@ -402,6 +479,21 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
                       ),
                     ),
                   ),
+                ),
+                const SizedBox(height: 16),
+                _AudiencePicker(
+                  audience: _audience,
+                  onAudience: (value) => setState(() {
+                    _audience = value;
+                    if (value == 'ALL') _composeError = null;
+                  }),
+                  members: _members,
+                  selected: _recipientIds,
+                  searchController: _memberSearch,
+                  onSearchChanged: () => setState(() {}),
+                  onToggle: _toggleRecipient,
+                  onToggleAllFiltered: _toggleAllFiltered,
+                  enabled: !_composeSaving,
                 ),
                 const SizedBox(height: 16),
                 Text(
@@ -485,10 +577,12 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
                     const SizedBox(width: 12),
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: _composeSaving ? null : _submitCompose,
+                        onPressed: canSubmit ? _submitCompose : null,
                         style: FilledButton.styleFrom(
                           backgroundColor: const Color(0xFF059669),
                           foregroundColor: Colors.white,
+                          disabledBackgroundColor:
+                              const Color(0xFF059669).withValues(alpha: 0.45),
                           minimumSize: const Size.fromHeight(48),
                         ),
                         icon: _composeSaving
@@ -501,7 +595,7 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
                                 ),
                               )
                             : const Icon(Icons.send_rounded, size: 18),
-                        label: Text(_composeSaving ? 'Posting…' : 'Post'),
+                        label: Text(postLabel),
                       ),
                     ),
                   ],
@@ -538,7 +632,7 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Family notices with text or photos. Any family member can post for everyone to see.',
+                  'Family notices with text or photos. Post for everyone, or choose specific people.',
                   style: AppTheme.body(size: 13, color: AppTheme.muted),
                 ),
               ),
@@ -659,6 +753,7 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
                 notice: notice,
                 when: _when(notice['createdAt']),
                 familyName: selectedFamily?.name ?? '',
+                viewerId: _viewerId,
                 canDelete: _canDeleteNotice(notice),
                 onDelete: () => _remove(notice['id']?.toString() ?? ''),
               ),
@@ -677,7 +772,7 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
     if (_composeOpen) {
       return FtBrandedPage(
         title: 'Post family message',
-        subtitle: 'Share with your family',
+        subtitle: 'Everyone, or selected people',
         scenicBackground: false,
         backgroundColor: AppTheme.shellBg,
         actions: [
@@ -693,7 +788,7 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
 
     return FtBrandedPage(
       title: 'Messages',
-      subtitle: 'Family notices with text or photos',
+      subtitle: 'Post for everyone, or choose specific people',
       actions: [
         IconButton(
           tooltip: 'Refresh',
@@ -717,6 +812,7 @@ class _NoticeCard extends StatelessWidget {
     required this.notice,
     required this.when,
     required this.familyName,
+    required this.viewerId,
     required this.canDelete,
     required this.onDelete,
   });
@@ -724,6 +820,7 @@ class _NoticeCard extends StatelessWidget {
   final Map<String, dynamic> notice;
   final String when;
   final String familyName;
+  final String viewerId;
   final bool canDelete;
   final VoidCallback onDelete;
 
@@ -731,6 +828,7 @@ class _NoticeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isRead = notice['isRead'] == true;
     final author = notice['author'];
+    final authorId = author is Map ? author['id']?.toString() ?? '' : '';
     final authorName = author is Map
         ? (author['name']?.toString() ?? 'Family member')
         : 'Family member';
@@ -738,6 +836,17 @@ class _NoticeCard extends StatelessWidget {
     final location = notice['location']?.toString() ?? '';
     final imagePath = notice['imagePath']?.toString();
     final image = mediaUrl(imagePath);
+    final isSelected = notice['audience']?.toString().toUpperCase() == 'SELECTED';
+    final recipients = (notice['recipients'] is List)
+        ? (notice['recipients'] as List)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList()
+        : const <Map<String, dynamic>>[];
+    final recipientNames = recipients
+        .map((r) => r['name']?.toString() ?? '')
+        .where((n) => n.isNotEmpty)
+        .toList();
     final meta = [
       if (when.isNotEmpty) when,
       if (familyName.trim().isNotEmpty) familyName.trim(),
@@ -766,6 +875,7 @@ class _NoticeCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: Column(
@@ -800,6 +910,57 @@ class _NoticeCard extends StatelessWidget {
                           meta,
                           style: AppTheme.body(size: 11, color: AppTheme.muted),
                         ),
+                      if (isSelected) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.amber50,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(color: AppTheme.amber200),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.lock_outline,
+                                    size: 12,
+                                    color: Colors.amber.shade800,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    authorId.isNotEmpty && authorId == viewerId
+                                        ? 'Only selected people'
+                                        : 'Sent to you',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.amber.shade800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (recipientNames.isNotEmpty)
+                              Text(
+                                'To: ${recipientNames.take(3).join(', ')}'
+                                '${recipientNames.length > 3 ? ' +${recipientNames.length - 3} more' : ''}',
+                                style: AppTheme.body(
+                                  size: 11,
+                                  color: AppTheme.muted,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -885,6 +1046,506 @@ class _NoticeCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _AudiencePicker extends StatelessWidget {
+  const _AudiencePicker({
+    required this.audience,
+    required this.onAudience,
+    required this.members,
+    required this.selected,
+    required this.searchController,
+    required this.onSearchChanged,
+    required this.onToggle,
+    required this.onToggleAllFiltered,
+    required this.enabled,
+  });
+
+  final String audience;
+  final ValueChanged<String> onAudience;
+  final List<Map<String, dynamic>> members;
+  final List<String> selected;
+  final TextEditingController searchController;
+  final VoidCallback onSearchChanged;
+  final ValueChanged<String> onToggle;
+  final ValueChanged<List<Map<String, dynamic>>> onToggleAllFiltered;
+  final bool enabled;
+
+  String _relationshipLabel(dynamic value) {
+    final raw = value?.toString().trim() ?? '';
+    if (raw.isEmpty) return '';
+    return raw.replaceAll('_', ' ').toLowerCase();
+  }
+
+  String _initials(String name) {
+    final parts = name.trim().split(RegExp(r'\s+'));
+    final letters = parts
+        .where((p) => p.isNotEmpty)
+        .take(2)
+        .map((p) => p[0].toUpperCase())
+        .join();
+    return letters.isEmpty ? '?' : letters;
+  }
+
+  Widget _miniAvatar(String name, String? avatarPath, {double size = 26}) {
+    final url = mediaUrl(avatarPath);
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppTheme.emerald100,
+        shape: BoxShape.circle,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: url != null
+          ? Image.network(
+              url,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => Text(
+                _initials(name),
+                style: TextStyle(
+                  fontSize: size * 0.36,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.emerald600,
+                ),
+              ),
+            )
+          : Text(
+              _initials(name),
+              style: TextStyle(
+                fontSize: size * 0.36,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.emerald600,
+              ),
+            ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = searchController.text.trim().toLowerCase();
+    final filtered = query.isEmpty
+        ? members
+        : members.where((m) {
+            final haystack =
+                '${m['name'] ?? ''} ${m['relationship'] ?? ''}'.toLowerCase();
+            return haystack.contains(query);
+          }).toList();
+    final selectedSet = selected.toSet();
+    final selectedMembers = members
+        .where((m) => selectedSet.contains(m['userId']?.toString()))
+        .toList();
+    final allFilteredSelected = filtered.isNotEmpty &&
+        filtered.every((m) => selectedSet.contains(m['userId']?.toString()));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Send to',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: AppTheme.ink,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: AppTheme.softFill,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _AudienceTab(
+                  label: 'Everyone',
+                  icon: Icons.groups_outlined,
+                  active: audience == 'ALL',
+                  enabled: enabled,
+                  onTap: () => onAudience('ALL'),
+                ),
+              ),
+              Expanded(
+                child: _AudienceTab(
+                  label: 'Select people',
+                  icon: Icons.lock_outline,
+                  active: audience == 'SELECTED',
+                  enabled: enabled,
+                  badge: selected.isEmpty ? null : selected.length,
+                  onTap: () => onAudience('SELECTED'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (audience == 'ALL')
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'Every family member will see this message.',
+              style: AppTheme.body(size: 11, color: AppTheme.muted),
+            ),
+          )
+        else
+          Container(
+            margin: const EdgeInsets.only(top: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppTheme.borderSoft),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: members.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 28,
+                    ),
+                    child: Text(
+                      'No other family members with an account yet.',
+                      textAlign: TextAlign.center,
+                      style: AppTheme.body(size: 12, color: AppTheme.muted),
+                    ),
+                  )
+                : Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                        child: Row(
+                          children: [
+                            Icon(Icons.search, size: 16, color: AppTheme.muted),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: searchController,
+                                enabled: enabled,
+                                onChanged: (_) => onSearchChanged(),
+                                style: AppTheme.body(size: 13),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  hintText: 'Search people…',
+                                  hintStyle: AppTheme.body(
+                                    size: 12,
+                                    color: AppTheme.muted,
+                                  ),
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  contentPadding: EdgeInsets.zero,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Divider(height: 1, color: AppTheme.borderSoft),
+                      Container(
+                        color: AppTheme.softFill.withValues(alpha: 0.7),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          children: [
+                            TextButton(
+                              onPressed: !enabled || filtered.isEmpty
+                                  ? null
+                                  : () => onToggleAllFiltered(filtered),
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppTheme.emerald600,
+                                padding: EdgeInsets.zero,
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(
+                                allFilteredSelected
+                                    ? 'Clear all'
+                                    : (query.isEmpty
+                                        ? 'Select all'
+                                        : 'Select shown'),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const Spacer(),
+                            Text(
+                              selected.isEmpty
+                                  ? 'None selected'
+                                  : selected.length == 1
+                                      ? '1 person selected'
+                                      : '${selected.length} people selected',
+                              style: AppTheme.body(
+                                size: 11,
+                                weight: FontWeight.w600,
+                                color: AppTheme.mutedSoft,
+                              ),
+                            ),
+                            Text(
+                              ' · ${members.length} total',
+                              style: AppTheme.body(
+                                size: 11,
+                                color: AppTheme.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (selectedMembers.isNotEmpty) ...[
+                        Divider(height: 1, color: AppTheme.borderSoft),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final m in selectedMembers)
+                                Container(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    4,
+                                    3,
+                                    6,
+                                    3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.emerald50,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: const Color(0xFFA7F3D0),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _miniAvatar(
+                                        m['name']?.toString() ?? 'Member',
+                                        m['avatar']?.toString(),
+                                        size: 18,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      ConstrainedBox(
+                                        constraints:
+                                            const BoxConstraints(maxWidth: 110),
+                                        child: Text(
+                                          m['name']?.toString() ?? 'Member',
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppTheme.emerald600,
+                                          ),
+                                        ),
+                                      ),
+                                      if (enabled)
+                                        InkWell(
+                                          onTap: () => onToggle(
+                                            m['userId']?.toString() ?? '',
+                                          ),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(2),
+                                            child: Icon(
+                                              Icons.close,
+                                              size: 12,
+                                              color: AppTheme.emerald600
+                                                  .withValues(alpha: 0.8),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      Divider(height: 1, color: AppTheme.borderSoft),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 192),
+                        child: filtered.isEmpty
+                            ? Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 20,
+                                ),
+                                child: Text(
+                                  'No one found',
+                                  textAlign: TextAlign.center,
+                                  style: AppTheme.body(
+                                    size: 12,
+                                    color: AppTheme.muted,
+                                  ),
+                                ),
+                              )
+                            : ListView.builder(
+                                shrinkWrap: true,
+                                itemCount: filtered.length,
+                                itemBuilder: (context, index) {
+                                  final m = filtered[index];
+                                  final userId = m['userId']?.toString() ?? '';
+                                  final name =
+                                      m['name']?.toString() ?? 'Member';
+                                  final on = selectedSet.contains(userId);
+                                  final relationship =
+                                      _relationshipLabel(m['relationship']);
+                                  return InkWell(
+                                    onTap: !enabled || userId.isEmpty
+                                        ? null
+                                        : () => onToggle(userId),
+                                    child: Container(
+                                      color: on
+                                          ? AppTheme.emerald50
+                                              .withValues(alpha: 0.6)
+                                          : null,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 8,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Container(
+                                            width: 16,
+                                            height: 16,
+                                            alignment: Alignment.center,
+                                            decoration: BoxDecoration(
+                                              color: on
+                                                  ? AppTheme.emerald600
+                                                  : AppTheme.card,
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                              border: Border.all(
+                                                color: on
+                                                    ? AppTheme.emerald600
+                                                    : AppTheme.border,
+                                              ),
+                                            ),
+                                            child: on
+                                                ? const Icon(
+                                                    Icons.check,
+                                                    size: 12,
+                                                    color: Colors.white,
+                                                  )
+                                                : null,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          _miniAvatar(
+                                            name,
+                                            m['avatar']?.toString(),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Text(
+                                              name,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTheme.body(
+                                                size: 13,
+                                                weight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                          if (relationship.isNotEmpty)
+                                            Text(
+                                              relationship,
+                                              style: AppTheme.body(
+                                                size: 10,
+                                                color: AppTheme.muted,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
+          ),
+      ],
+    );
+  }
+}
+
+class _AudienceTab extends StatelessWidget {
+  const _AudienceTab({
+    required this.label,
+    required this.icon,
+    required this.active,
+    required this.enabled,
+    required this.onTap,
+    this.badge,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool active;
+  final bool enabled;
+  final VoidCallback onTap;
+  final int? badge;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: active ? AppTheme.card : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      elevation: active ? 0.5 : 0,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 14,
+                color: active ? AppTheme.emerald600 : AppTheme.muted,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: active ? AppTheme.emerald600 : AppTheme.muted,
+                  ),
+                ),
+              ),
+              if (badge != null) ...[
+                const SizedBox(width: 4),
+                Container(
+                  constraints: const BoxConstraints(minWidth: 16),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  height: 16,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppTheme.emerald600,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$badge',
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

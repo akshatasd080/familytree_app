@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import '../../../core/network/api_client.dart';
@@ -431,11 +433,18 @@ class FamilyApiService {
     required String body,
     String? location,
     String? imagePath,
+    String audience = 'ALL',
+    List<String> recipientIds = const [],
   }) {
+    final normalizedAudience =
+        audience.toUpperCase() == 'SELECTED' ? 'SELECTED' : 'ALL';
     final map = <String, dynamic>{
       'body': body,
+      'audience': normalizedAudience,
       if (location != null && location.trim().isNotEmpty)
         'location': location.trim(),
+      if (normalizedAudience == 'SELECTED')
+        'recipientIds': jsonEncode(recipientIds),
       if (imagePath != null && imagePath.isNotEmpty)
         'image': MultipartFile.fromFileSync(imagePath),
     };

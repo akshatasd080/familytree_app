@@ -169,7 +169,7 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() {
         _inactive = e.isInactiveBlock;
         _inactiveCode = e.code;
-        _error = e.message;
+        _error = e.userMessage;
       });
     } catch (e) {
       setState(() => _error = _friendlyError(e));
@@ -218,7 +218,7 @@ class _LoginScreenState extends State<LoginScreen> {
             : {'message': data?.toString()};
       });
     } on ApiException catch (e) {
-      setState(() => _error = e.message);
+      setState(() => _error = e.userMessage);
     } catch (e) {
       setState(() => _error = _friendlyError(e));
     } finally {
@@ -227,16 +227,21 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   String _friendlyError(Object e) {
-    final raw = e.toString().toLowerCase();
-    if (raw.contains('timeout') ||
-        raw.contains('timed out') ||
-        raw.contains('socket') ||
-        raw.contains('connection') ||
-        raw.contains('network') ||
-        raw.contains('failed host lookup')) {
-      return 'Unable to connect to the server. Please try again in a moment';
+    if (e is ApiException) return e.userMessage;
+    final raw = e.toString();
+    if (ApiException.isTechnicalMessage(raw)) {
+      return 'Server is temporarily unavailable. Please try again in a moment.';
     }
-    return e.toString();
+    final lower = raw.toLowerCase();
+    if (lower.contains('timeout') ||
+        lower.contains('timed out') ||
+        lower.contains('socket') ||
+        lower.contains('connection') ||
+        lower.contains('network') ||
+        lower.contains('failed host lookup')) {
+      return 'Unable to connect to the server. Please try again in a moment.';
+    }
+    return ApiException.sanitize(raw);
   }
 
   List<Map<String, dynamic>> _parseFamilyList(dynamic data) {
@@ -335,14 +340,14 @@ class _LoginScreenState extends State<LoginScreen> {
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
-        _familySearchError = e.message;
+        _familySearchError = e.userMessage;
         _familyResults = const [];
         _familySearchIsMember = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _familySearchError = e.toString();
+        _familySearchError = _friendlyError(e);
         _familyResults = const [];
         _familySearchIsMember = false;
       });
@@ -391,7 +396,7 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     } on ApiException catch (e) {
       if (!mounted) return;
-      final msg = e.message;
+      final msg = e.userMessage;
       final already = e.statusCode == 409 ||
           RegExp(
             r'already belongs to a family|already a member|sign in instead',
@@ -414,7 +419,9 @@ class _LoginScreenState extends State<LoginScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_friendlyError(e))),
+      );
     }
   }
 
@@ -1931,12 +1938,12 @@ class _OtpPasswordSheetState extends State<_OtpPasswordSheet> {
         _startWait((waitMs / 1000).ceil());
       }
       setState(() {
-        _error = e.message;
+        _error = e.userMessage;
         _successInfo = null;
       });
     } catch (e) {
       setState(() {
-        _error = e.toString();
+        _error = ApiException.sanitize(e);
         _successInfo = null;
       });
     } finally {
@@ -1986,9 +1993,9 @@ class _OtpPasswordSheetState extends State<_OtpPasswordSheet> {
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     } on ApiException catch (e) {
-      setState(() => _error = e.message);
+      setState(() => _error = e.userMessage);
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = ApiException.sanitize(e));
     } finally {
       if (mounted) setState(() => _saving = false);
     }

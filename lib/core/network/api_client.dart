@@ -105,21 +105,37 @@ class ApiClient {
 
   ApiException _mapError(DioException e) {
     final data = e.response?.data;
-    String message = e.message ?? 'Request failed';
+    final status = e.response?.statusCode;
     String? code;
+    String? serverMessage;
     if (data is Map) {
-      message = (data['message'] ?? data['error'] ?? message).toString();
+      final raw = data['message'] ?? data['error'];
+      if (raw != null) serverMessage = raw.toString().trim();
       code = data['code']?.toString();
+    }
+
+    final String message;
+    if (serverMessage != null &&
+        serverMessage.isNotEmpty &&
+        !ApiException.isTechnicalMessage(serverMessage)) {
+      message = serverMessage;
     } else if (_isConnectivityFailure(e)) {
       message =
-          'Unable to connect to the server. Please try again in a moment';
+          'Unable to connect to the server. Please try again in a moment.';
+    } else {
+      message = ApiException.messageForStatus(status) ??
+          'Something went wrong. Please try again.';
     }
+
     if (kDebugMode) {
-      debugPrint('API error ${e.response?.statusCode}: $message');
+      debugPrint(
+        'API error $status: $message'
+        '${e.message != null && e.message != message ? ' | dio: ${e.message}' : ''}',
+      );
     }
     return ApiException(
       message: message,
-      statusCode: e.response?.statusCode,
+      statusCode: status,
       code: code,
       data: data,
     );
