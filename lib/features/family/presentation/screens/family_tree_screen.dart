@@ -33,7 +33,12 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
     with FamilyIdReloadMixin {
   final _graphKey = GlobalKey<FamilyGraphViewState>();
   final _rootKey = GlobalKey<RootTreeViewState>();
+  final _nameKey = GlobalKey<NameTreeViewState>();
   final _search = TextEditingController();
+
+  /// Search pick: highlight + scroll to this person without opening profile.
+  String? _searchFocusId;
+  int _searchFocusTick = 0;
 
   FamilyTreeData? _tree;
   bool _loading = true;
@@ -455,17 +460,41 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
     }
   }
 
+  /// Web `jumpToTreeMember`: stay on the current tab, highlight and scroll
+  /// to the person — no profile dialog and no switch to the diagram.
   Future<void> _jumpToMember(FamilyMember member) async {
+    final id = member.id.isNotEmpty ? member.id : (member.userId ?? '');
+    if (id.isEmpty) return;
+    final reload = _scope != 'full';
     setState(() {
-      _selected = member;
-      _viewMode = 'diagram';
       _scope = 'full';
+      _generationFilter = 'all';
+      _search.text = member.name;
+      _search.selection = TextSelection.collapsed(offset: member.name.length);
       _searchOpen = false;
-      _search.clear();
+      _selected = null;
+      _searchFocusId = id;
+      _searchFocusTick++;
     });
-    await _load();
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (reload) await _load();
+    if (!mounted) return;
+    void run() {
+      if (!mounted) return;
+      switch (_viewMode) {
+        case 'diagram':
+          _graphKey.currentState?.focusMember(id);
+        case 'root':
+          _rootKey.currentState?.focusMember(id);
+        default:
+          // Names / Generations react to `_searchFocusId` themselves.
+          break;
+      }
+    }
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _graphKey.currentState?.focusMember(member.id);
+      Future<void>.delayed(const Duration(milliseconds: 120), run);
+      Future<void>.delayed(const Duration(milliseconds: 500), run);
     });
   }
 
@@ -484,6 +513,8 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
     final meUserId = context.read<AuthProvider>().user?.id;
     if (familyId == null) return;
     final openedFromRoot = _viewMode == 'root';
+    // Picking a person directly supersedes any search highlight (web).
+    _searchFocusId = null;
 
     // Fully unmount Root WebView before any route covers it.
     // Opening a sheet in the same frame as setState still leaves the
@@ -830,10 +861,12 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
   }
 
   Future<void> _download() async {
-    if (_viewMode != 'diagram' && _viewMode != 'root') {
+    if (_viewMode != 'diagram' && _viewMode != 'root' && _viewMode != 'names') {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Switch to Diagram or Root tree to download'),
+          content: Text(
+            'Switch to Diagram, Root tree or Name tree to download the image',
+          ),
         ),
       );
       return;
@@ -842,7 +875,11 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
         context.read<FamilySessionProvider>().current?.name ?? 'family-tree';
     setState(() => _downloading = true);
     try {
-      if (_viewMode == 'root') {
+      if (_viewMode == 'names') {
+        final state = _nameKey.currentState;
+        if (state == null) throw Exception('Name tree is not ready');
+        await state.exportPng(name);
+      } else if (_viewMode == 'root') {
         await _rootKey.currentState?.exportPng(name);
       } else {
         await _graphKey.currentState?.exportPng(name);
@@ -925,12 +962,18 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
     final wide = MediaQuery.sizeOf(context).width >= 840;
     final canOpenDrawer = !wide && Scaffold.maybeOf(context)?.hasDrawer == true;
 
+    // Web: Root tree takes the whole screen — header, toggle and controls
+    // are hidden (the page has its own Back / Download toolbar).
+    final rootFull =
+        _viewMode == 'root' && !_loading && _error == null && members.isNotEmpty;
+
     return Stack(
       children: [
         Material(
-          color: AppTheme.shellBg,
+          color: rootFull ? Colors.white : AppTheme.shellBg,
           child: Column(
             children: [
+              if (!rootFull)
               SafeArea(
                 bottom: false,
                 child: Padding(
@@ -1028,7 +1071,9 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
                                     color: _treeTheme.canvasBg,
                                     child: _GenerationsList(
                                       layers: _visibleGenerationLayers,
-                                      selectedId: _selected?.id,
+                                      selectedId:
+                                          _searchFocusId ?? _selected?.id,
+                                      focusTick: _searchFocusTick,
                                       meUserId: auth.user?.id,
                                       onSelect: (map) {
                                         final id =
@@ -1054,10 +1099,13 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
                                   )
                                 : _viewMode == 'names'
                                     ? NameTreeView(
+                                        key: _nameKey,
                                         members: _placedMembers,
                                         relationships:
                                             _tree?.relationships ?? const [],
-                                        selectedId: _selected?.id,
+                                        selectedId:
+                                            _searchFocusId ?? _selected?.id,
+                                        focusTick: _searchFocusTick,
                                         familyName:
                                             session.current?.name ?? 'Family',
                                         theme: _treeTheme,
@@ -1066,20 +1114,20 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
                                 : _viewMode == 'root'
                                     ? (_rootSuspended
                                         ? const ColoredBox(
-                                            color: Color(0xFF060B12),
+                                            color: Colors.white,
                                             child: Center(
                                               child: Column(
                                                 mainAxisSize: MainAxisSize.min,
                                                 children: [
                                                   CircularProgressIndicator(
-                                                    color: Color(0xFFE9B95F),
+                                                    color: Color(0xFF059669),
                                                     strokeWidth: 2.5,
                                                   ),
                                                   SizedBox(height: 12),
                                                   Text(
                                                     'Opening profile…',
                                                     style: TextStyle(
-                                                      color: Color(0xFF94A3B8),
+                                                      color: Color(0xFF64748B),
                                                       fontSize: 13,
                                                     ),
                                                   ),
@@ -1100,6 +1148,12 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
                                                   session.current?.name ??
                                                       'Family',
                                               onSelect: _openMemberProfile,
+                                              onExit: () => setState(() {
+                                                _viewMode = 'diagram';
+                                                _selected = null;
+                                              }),
+                                              onDownload: _download,
+                                              downloading: _downloading,
                                             ),
                                           ))
                                     : Stack(
@@ -1112,7 +1166,8 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
                                                     const [],
                                             focusUserId: _focusId,
                                             meUserId: auth.user?.id,
-                                            selectedId: _selected?.id,
+                                            selectedId:
+                                                _searchFocusId ?? _selected?.id,
                                             canAdd: _canAddOnTree,
                                             showExpand: _scope == 'near',
                                             theme: _treeTheme,
@@ -1171,6 +1226,12 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
                                             ),
                                         ],
                                       );
+                        if (rootFull) {
+                          return SafeArea(
+                            bottom: false,
+                            child: graphChild,
+                          );
+                        }
                         return Column(
                           children: [
                             // Always pinned — switch Diagram / List / Root without back.
@@ -1618,7 +1679,7 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
             ],
           ),
         ),
-        if (!_loading && _error == null && session.familyId != null)
+        if (!_loading && _error == null && session.familyId != null && !rootFull)
           FamilyChatDock(
             key: ValueKey('chat-dock-$_chatDockNonce-${session.familyId}'),
             familyId: session.familyId!,
@@ -1886,18 +1947,102 @@ class _ModeToggle extends StatelessWidget {
   }
 }
 
-class _GenerationsList extends StatelessWidget {
+class _GenerationsList extends StatefulWidget {
   const _GenerationsList({
     required this.layers,
     required this.onSelect,
     this.selectedId,
+    this.focusTick = 0,
     this.meUserId,
   });
 
   final List<GenerationLayer> layers;
   final ValueChanged<MemberMap> onSelect;
   final String? selectedId;
+
+  /// Bumps on every search pick so the same person can be re-focused.
+  final int focusTick;
   final String? meUserId;
+
+  @override
+  State<_GenerationsList> createState() => _GenerationsListState();
+}
+
+class _GenerationsListState extends State<_GenerationsList> {
+  final ScrollController _scroll = ScrollController();
+  final Map<String, GlobalKey> _memberKeys = <String, GlobalKey>{};
+
+  List<GenerationLayer> get layers => widget.layers;
+  String? get selectedId => widget.selectedId;
+  String? get meUserId => widget.meUserId;
+  ValueChanged<MemberMap> get onSelect => widget.onSelect;
+
+  @override
+  void initState() {
+    super.initState();
+    if ((widget.selectedId ?? '').isNotEmpty && widget.focusTick > 0) {
+      _scheduleReveal();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _GenerationsList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((widget.selectedId ?? '').isNotEmpty &&
+        widget.focusTick > 0 &&
+        (oldWidget.selectedId != widget.selectedId ||
+            oldWidget.focusTick != widget.focusTick)) {
+      _scheduleReveal();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  GlobalKey _keyFor(String id) =>
+      _memberKeys.putIfAbsent(id, () => GlobalKey(debugLabel: 'gen-$id'));
+
+  bool _matches(MemberMap m, String id) {
+    final mid = (m['id'] ?? '').toString();
+    final uid = (m['userId'] ?? m['user_id'] ?? '').toString();
+    return mid == id || (uid.isNotEmpty && uid == id);
+  }
+
+  void _scheduleReveal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+    Future<void>.delayed(const Duration(milliseconds: 160), () {
+      if (mounted) _reveal(settle: true);
+    });
+  }
+
+  /// Web `scrollIntoView({block:'center'})` on `[data-gen-member]`.
+  void _reveal({bool settle = false}) {
+    final id = widget.selectedId;
+    if (!mounted || id == null || id.isEmpty) return;
+    final built = _memberKeys[id]?.currentContext;
+    if (built != null) {
+      Scrollable.ensureVisible(
+        built,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+      return;
+    }
+    if (settle || !_scroll.hasClients) return;
+    // Tile not built yet (lazy list): jump near it, then centre it.
+    var estimate = 0.0;
+    for (final layer in layers) {
+      if (layer.members.any((m) => _matches(m, id))) break;
+      estimate += 64 + layer.members.length * 72.0;
+    }
+    final max = _scroll.position.maxScrollExtent;
+    _scroll.jumpTo(estimate.clamp(0.0, max).toDouble());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(settle: true));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1905,6 +2050,7 @@ class _GenerationsList extends StatelessWidget {
       return const Center(child: Text('No generation data yet'));
     }
     return ListView.builder(
+      controller: _scroll,
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 100),
       itemCount: layers.length,
       itemBuilder: (_, i) {
@@ -1972,11 +2118,14 @@ class _GenerationsList extends StatelessWidget {
                 ...layer.members.map((m) {
                   final id = (m['id'] ?? '').toString();
                   final userId = (m['userId'] ?? m['user_id'] ?? '').toString();
-                  final selected = selectedId == id;
+                  final selected = selectedId != null &&
+                      (selectedId == id ||
+                          (userId.isNotEmpty && selectedId == userId));
                   final isMe = meUserId != null &&
                       (userId == meUserId || id == meUserId);
                   final url = mediaUrl((m['avatar'] ?? '').toString());
                   return ListTile(
+                    key: id.isEmpty ? null : _keyFor(id),
                     selected: selected,
                     selectedTileColor: const Color(0xFFECFDF5),
                     leading: CircleAvatar(

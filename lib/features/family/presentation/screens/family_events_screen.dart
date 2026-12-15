@@ -44,10 +44,12 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
   bool _canManage(Map<String, dynamic> event) => event['canManage'] == true;
 
   List<FamilyMember> get _memberChoices {
-    if (_isAdmin) return _members;
+    // Active membership only (living + memorial). Hide inactive / removed.
+    final eligible = _members.where((m) => m.isActiveMembership).toList();
+    if (_isAdmin) return eligible;
     final me = _myMemberId;
     if (me == null || me.isEmpty) return const [];
-    return _members.where((m) => m.id == me).toList();
+    return eligible.where((m) => m.id == me).toList();
   }
 
   @override

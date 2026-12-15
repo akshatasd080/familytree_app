@@ -956,9 +956,16 @@ MemberMap enrichMemberProfile(MemberMap? member) {
     'education': info['education'] ?? member['education'] ?? '',
     'occupation': info['occupation'] ?? member['occupation'] ?? '',
     'workplace': info['workplace'] ?? member['workplace'] ?? '',
+    'occupationLabel': info['occupationLabel'] ??
+        info['occupation_label'] ??
+        member['occupationLabel'] ??
+        '',
     'bloodGroup':
         info['bloodGroup'] ?? info['blood_group'] ?? member['bloodGroup'] ?? '',
     'about': info['about'] ?? member['about'] ?? '',
+    'facebook': info['facebook'] ?? member['facebook'] ?? '',
+    'instagram': info['instagram'] ?? member['instagram'] ?? '',
+    'linkedin': info['linkedin'] ?? member['linkedin'] ?? '',
     'isAlive': isAlive,
   };
 }
@@ -1628,8 +1635,12 @@ List<MemberMap> filterMembersByGeneration(
   }).toList();
 }
 
-String normalizeTreeCardShow(dynamic value) =>
-    (value ?? '').toString().toLowerCase() == 'job' ? 'job' : 'education';
+String normalizeTreeCardShow(dynamic value) {
+  final v = (value ?? '').toString().toLowerCase();
+  if (v == 'job') return 'job';
+  if (v == 'occupation') return 'occupation';
+  return 'education';
+}
 
 /// Label shown under role on tree cards (education name or job title).
 String treeCardDetailLabel(MemberMap member) {
@@ -1676,8 +1687,25 @@ String treeCardDetailLabel(MemberMap member) {
       .toString()
       .trim();
 
-  if (prefer == 'job') {
-    return jobLabel.isNotEmpty ? jobLabel : eduLabel;
+  final occupationText = (member['occupationLabel'] ??
+          info['occupationLabel'] ??
+          info['occupation_label'] ??
+          '')
+      .toString()
+      .trim();
+
+  String firstNonEmpty(List<String> values) {
+    for (final v in values) {
+      if (v.isNotEmpty) return v;
+    }
+    return '';
   }
-  return eduLabel.isNotEmpty ? eduLabel : jobLabel;
+
+  if (prefer == 'occupation') {
+    return firstNonEmpty([occupationText, jobLabel, eduLabel]);
+  }
+  if (prefer == 'job') {
+    return firstNonEmpty([jobLabel, occupationText, eduLabel]);
+  }
+  return firstNonEmpty([eduLabel, jobLabel, occupationText]);
 }

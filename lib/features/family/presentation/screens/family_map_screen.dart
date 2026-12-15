@@ -15,6 +15,7 @@ import '../../data/family_api_service.dart';
 import '../../data/geocode_service.dart';
 import '../../data/models/family_models.dart';
 import '../providers/family_providers.dart';
+import '../widgets/avatar_preview_dialog.dart';
 
 const _markerColors = <Color>[
   Color(0xFF0EA5E9),
@@ -163,6 +164,8 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
       final members = list
           .whereType<Map>()
           .map((e) => FamilyMember.fromJson(Map<String, dynamic>.from(e)))
+          // Map: only ACTIVE members (hide inactive / removed)
+          .where((m) => m.isActiveMembership)
           .toList();
       if (!mounted) return;
       setState(() {
@@ -466,55 +469,6 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
                             onClose: () => setState(() => _activeId = null),
                           ),
                         ),
-                      Positioned(
-                        top: 10,
-                        left: 10,
-                        right: 10,
-                        child: Material(
-                          color: AppTheme.card.withValues(alpha: 0.96),
-                          elevation: 2,
-                          borderRadius: BorderRadius.circular(12),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.sensors,
-                                  size: 16,
-                                  color: AppTheme.forest,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'LIVE FAMILY PINS',
-                                        style: AppTheme.body(
-                                          size: 10,
-                                          weight: FontWeight.w800,
-                                          color: AppTheme.forest,
-                                        ),
-                                      ),
-                                      Text(
-                                        'Click a member to fly to their city on the map.',
-                                        style: AppTheme.body(
-                                          size: 11,
-                                          color: AppTheme.muted,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
                       if (showEmptyCta)
                         Center(
                           child: ConstrainedBox(
@@ -922,60 +876,95 @@ class _ActivePinCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = mediaUrl(pin.member.avatar);
-    return Material(
-      elevation: 8,
-      borderRadius: BorderRadius.circular(16),
-      color: AppTheme.card,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            CircleAvatar(
-              radius: 22,
-              backgroundColor: pin.color.withValues(alpha: 0.18),
-              backgroundImage: url != null ? NetworkImage(url) : null,
-              child: url == null
-                  ? Text(
-                      pin.member.name.isNotEmpty
-                          ? pin.member.name[0].toUpperCase()
-                          : '?',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: pin.color,
+    // Compact card (web map popup); the photo opens an image-only preview.
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 240),
+        child: Material(
+          elevation: 6,
+          borderRadius: BorderRadius.circular(10),
+          color: AppTheme.card,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                AvatarPreviewTap(
+                  src: url,
+                  name: pin.member.name,
+                  child: CircleAvatar(
+                    radius: 15,
+                    backgroundColor: pin.color,
+                    backgroundImage: url != null ? NetworkImage(url) : null,
+                    child: url == null
+                        ? Text(
+                            pin.member.name.isNotEmpty
+                                ? pin.member.name[0].toUpperCase()
+                                : '?',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 10,
+                              color: Colors.white,
+                            ),
+                          )
+                        : null,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        pin.member.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.body(
+                          weight: FontWeight.w800,
+                          size: 12,
+                          height: 1.25,
+                        ),
                       ),
-                    )
-                  : null,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    pin.member.name,
-                    style: AppTheme.body(weight: FontWeight.w800, size: 14),
+                      if ((pin.member.relationship ?? '').trim().isNotEmpty)
+                        Text(
+                          pin.member.relationship!,
+                          style: AppTheme.body(
+                            size: 10,
+                            color: AppTheme.muted,
+                            height: 1.25,
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          pin.locationText,
+                          style: AppTheme.body(
+                            size: 10,
+                            color: AppTheme.ink,
+                            height: 1.3,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  if ((pin.member.relationship ?? '').trim().isNotEmpty)
-                    Text(
-                      pin.member.relationship!,
-                      style: AppTheme.body(size: 11, color: AppTheme.muted),
-                    ),
-                  const SizedBox(height: 4),
-                  Text(
-                    pin.locationText,
-                    style: AppTheme.body(size: 12, weight: FontWeight.w600),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 28, minHeight: 28),
+                  onPressed: onClose,
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: AppTheme.muted,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              onPressed: onClose,
-              icon: Icon(Icons.close_rounded, color: AppTheme.muted),
-            ),
-          ],
+          ),
         ),
       ),
     );

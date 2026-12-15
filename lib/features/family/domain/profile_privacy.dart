@@ -5,6 +5,9 @@ const kPrivacyKeys = [
   'job',
   'bloodGroup',
   'phone',
+  'facebook',
+  'instagram',
+  'linkedin',
 ];
 
 Map<String, String> normalizePrivacy(dynamic raw) {

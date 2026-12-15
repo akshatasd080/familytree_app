@@ -93,6 +93,11 @@ class FamilyMember {
     return s != 'INACTIVE';
   }
 
+  /// Strictly ACTIVE membership (hides inactive / removed). Used by the map and
+  /// event pickers, matching the web filters.
+  bool get isActiveMembership =>
+      (status ?? 'ACTIVE').toUpperCase() == 'ACTIVE';
+
   bool get hasLoginAccount => (userId ?? '').trim().isNotEmpty;
 
   String get displayEmail {

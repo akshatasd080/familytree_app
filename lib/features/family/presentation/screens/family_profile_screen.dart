@@ -18,9 +18,12 @@ import '../../../../core/widgets/responsive.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/family_api_service.dart';
 import '../../domain/media_comments.dart';
+import '../../domain/ego_tree.dart' show normalizeTreeCardShow;
 import '../../domain/profile_privacy.dart';
+import '../../domain/social_links.dart';
 import '../providers/family_providers.dart';
 import '../widgets/phone_change_otp_dialog.dart';
+import '../widgets/social_badge.dart';
 import '../widgets/state_city_select.dart';
 
 const _bloodGroups = [
@@ -49,6 +52,10 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
   final _phone = TextEditingController();
   final _location = TextEditingController();
   final _about = TextEditingController();
+  final _occupationLabel = TextEditingController();
+  final Map<String, TextEditingController> _social = {
+    for (final f in kSocialFields) f.key: TextEditingController(),
+  };
   String? _dob;
   String? _marriage;
   String _blood = 'Unknown';
@@ -84,6 +91,10 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
     _phone.dispose();
     _location.dispose();
     _about.dispose();
+    _occupationLabel.dispose();
+    for (final c in _social.values) {
+      c.dispose();
+    }
     for (final c in _commentCtrls.values) {
       c.dispose();
     }
@@ -517,13 +528,15 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
       final bg = (profile['bloodGroup'] ?? profile['blood_group'] ?? 'Unknown')
           .toString();
       _blood = _bloodGroups.contains(bg) ? bg : 'Unknown';
-      _treeCardShow =
-          (profile['treeCardShow'] ?? profile['tree_card_show'] ?? 'education')
-                      .toString()
-                      .toLowerCase() ==
-                  'job'
-              ? 'job'
-              : 'education';
+      _treeCardShow = normalizeTreeCardShow(
+        profile['treeCardShow'] ?? profile['tree_card_show'],
+      );
+      _occupationLabel.text =
+          (profile['occupationLabel'] ?? profile['occupation_label'] ?? '')
+              .toString();
+      for (final f in kSocialFields) {
+        _social[f.key]!.text = (profile[f.key] ?? '').toString();
+      }
       _avatar = (profile['avatar'] ?? data['avatar'])?.toString();
       _privacy = normalizePrivacy(profile['privacy'] ?? data['privacy']);
 
@@ -614,8 +627,23 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
     }
   }
 
+  /// Normalised social links, or an error message when one is invalid.
+  (Map<String, String>, String?) _socialPayload() {
+    final out = <String, String>{};
+    for (final f in kSocialFields) {
+      final normalized = normalizeSocialUrl(_social[f.key]!.text);
+      if (normalized == null) {
+        return (out, 'Enter a valid ${f.label} link, or leave it blank.');
+      }
+      out[f.key] = normalized;
+    }
+    return (out, null);
+  }
+
   Future<void> _persistProfile(String phone) async {
     final name = _name.text.trim();
+    final (social, socialError) = _socialPayload();
+    if (socialError != null) throw socialError;
     await context.read<FamilyApiService>().updateMyFamilyProfile({
       'name': name,
       if (_email.text.trim().isNotEmpty)
@@ -626,7 +654,9 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
       if (_marriage != null) 'dateOfMarriage': _marriage,
       'bloodGroup': _blood,
       'about': _about.text.trim(),
-      'treeCardShow': _treeCardShow,
+      'occupationLabel': _occupationLabel.text.trim(),
+      'treeCardShow': normalizeTreeCardShow(_treeCardShow),
+      ...social,
       'educations': [
         for (final e in _educations)
           if (e.a.text.trim().isNotEmpty || e.b.text.trim().isNotEmpty)
@@ -651,6 +681,11 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
     }
     if (!isValidIndianMobile(phone)) {
       setState(() => _error = 'Enter a valid 10-digit mobile number.');
+      return;
+    }
+    final (_, socialError) = _socialPayload();
+    if (socialError != null) {
+      setState(() => _error = socialError);
       return;
     }
 
@@ -1548,6 +1583,69 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
                     onChanged: (v) => setState(() => _location.text = v),
                   ),
                   const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.softFill,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppTheme.borderSoft),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Social profiles',
+                          style: AppTheme.body(weight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Paste a profile link. Public links show on your tree profile; Private stays only for you.',
+                          style: AppTheme.body(size: 11, color: AppTheme.muted),
+                        ),
+                        const SizedBox(height: 10),
+                        for (final f in kSocialFields) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Row(
+                              children: [
+                                SocialBadge(network: f.key, size: 24),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    f.label,
+                                    style: AppTheme.body(
+                                      size: 13,
+                                      weight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                _PrivacyToggle(
+                                  value: _privacy[f.key] ?? 'private',
+                                  onChanged: (v) => setState(
+                                    () => _privacy = {..._privacy, f.key: v},
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          TextField(
+                            controller: _social[f.key],
+                            keyboardType: TextInputType.url,
+                            autocorrect: false,
+                            maxLength: 500,
+                            decoration: InputDecoration(
+                              hintText: f.placeholder,
+                              isDense: true,
+                              counterText: '',
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   ResponsiveFormRow(
                     left: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1718,9 +1816,28 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
                       ),
                     );
                   }),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Occupation',
+                    style: AppTheme.body(size: 13, weight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _occupationLabel,
+                    maxLength: 120,
+                    decoration: const InputDecoration(
+                      hintText: 'Businessman, Farmer, Homemaker, Student',
+                      counterText: '',
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Visible to family only when Jobs privacy is set to Public.',
+                    style: AppTheme.body(size: 11, color: AppTheme.muted),
+                  ),
                   Container(
                     width: double.infinity,
-                    margin: const EdgeInsets.only(bottom: 12, top: 4),
+                    margin: const EdgeInsets.only(bottom: 12, top: 8),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: AppTheme.softFill,
@@ -1736,25 +1853,22 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Choose education or job under your name on the tree card.',
+                          'Choose education name, job title or occupation under your name on the tree card.',
                           style: AppTheme.body(size: 12, color: AppTheme.muted),
                         ),
                         const SizedBox(height: 8),
                         Wrap(
                           spacing: 8,
                           children: [
-                            ChoiceChip(
-                              label: const Text('Education'),
-                              selected: _treeCardShow == 'education',
-                              onSelected: (_) =>
-                                  setState(() => _treeCardShow = 'education'),
-                            ),
-                            ChoiceChip(
-                              label: const Text('Job'),
-                              selected: _treeCardShow == 'job',
-                              onSelected: (_) =>
-                                  setState(() => _treeCardShow = 'job'),
-                            ),
+                            for (final option in kTreeCardOptions)
+                              ChoiceChip(
+                                label: Text(option.$2),
+                                selected:
+                                    normalizeTreeCardShow(_treeCardShow) ==
+                                        option.$1,
+                                onSelected: (_) =>
+                                    setState(() => _treeCardShow = option.$1),
+                              ),
                           ],
                         ),
                       ],

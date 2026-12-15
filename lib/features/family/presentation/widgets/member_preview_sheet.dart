@@ -15,7 +15,9 @@ import '../../data/models/family_models.dart';
 import '../../domain/ego_tree.dart';
 import '../../domain/member_status_copy.dart';
 import '../../domain/profile_privacy.dart';
+import '../../domain/social_links.dart';
 import '../providers/family_providers.dart';
+import 'avatar_preview_dialog.dart';
 import 'phone_change_otp_dialog.dart';
 import 'state_city_select.dart';
 
@@ -181,23 +183,27 @@ class _MemberPreviewSheet extends StatelessWidget {
                           ),
                           child: Row(
                             children: [
-                              CircleAvatar(
-                                radius: 32,
-                                backgroundColor:
-                                    AppTheme.forest.withValues(alpha: 0.12),
-                                backgroundImage:
-                                    url != null ? NetworkImage(url) : null,
-                                child: url == null
-                                    ? Text(
-                                        member.name.isNotEmpty
-                                            ? member.name[0].toUpperCase()
-                                            : '?',
-                                        style: AppTheme.display(
-                                          size: 22,
-                                          color: AppTheme.forest,
-                                        ),
-                                      )
-                                    : null,
+                              AvatarPreviewTap(
+                                src: url,
+                                name: member.name,
+                                child: CircleAvatar(
+                                  radius: 32,
+                                  backgroundColor:
+                                      AppTheme.forest.withValues(alpha: 0.12),
+                                  backgroundImage:
+                                      url != null ? NetworkImage(url) : null,
+                                  child: url == null
+                                      ? Text(
+                                          member.name.isNotEmpty
+                                              ? member.name[0].toUpperCase()
+                                              : '?',
+                                          style: AppTheme.display(
+                                            size: 22,
+                                            color: AppTheme.forest,
+                                          ),
+                                        )
+                                      : null,
+                                ),
                               ),
                               const SizedBox(width: 14),
                               Expanded(
@@ -759,6 +765,7 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
   late final TextEditingController _email;
   late final TextEditingController _phone;
   late final TextEditingController _notes;
+  late final TextEditingController _occupationLabel;
   late String _location;
   late String _relationship;
   late String _savedPhone;
@@ -790,6 +797,10 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
     _savedPhone = digits;
     _location = (m.location ?? info['location'] ?? '').toString();
     _notes = TextEditingController(text: (info['notes'] ?? '').toString());
+    _occupationLabel = TextEditingController(
+      text: (info['occupationLabel'] ?? info['occupation_label'] ?? '')
+          .toString(),
+    );
     _gender = (m.gender ?? info['gender'] ?? '').toString().toLowerCase();
     if (_gender != 'male' && _gender != 'female') _gender = '';
     final bg = (info['bloodGroup'] ?? info['blood_group'] ?? 'Unknown')
@@ -863,6 +874,7 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
     _email.dispose();
     _phone.dispose();
     _notes.dispose();
+    _occupationLabel.dispose();
     for (final e in _educations) {
       e.dispose();
     }
@@ -926,6 +938,7 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
       'gender': _gender,
       'bloodGroup': _blood,
       'treeCardShow': _treeCardShow,
+      'occupationLabel': _occupationLabel.text.trim(),
       'educations': educations,
       'jobs': jobs,
       if (_dob != null) 'dateOfBirth': _dob,
@@ -967,6 +980,8 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
         jobs.isNotEmpty ? (jobs.first['place'] ?? '') : '';
     nextInfo['bloodGroup'] = _blood;
     nextInfo['treeCardShow'] = _treeCardShow;
+    nextInfo['occupationLabel'] = _occupationLabel.text.trim();
+    nextInfo['occupation_label'] = _occupationLabel.text.trim();
     nextInfo['notes'] = _notes.text.trim();
     nextInfo['gender'] = _gender;
     if (_dob != null) nextInfo['dateOfBirth'] = _dob;
@@ -1408,28 +1423,38 @@ class _MemberEditSheetState extends State<_MemberEditSheet> {
             }),
             const SizedBox(height: 8),
             Text(
+              'Occupation',
+              style: AppTheme.body(weight: FontWeight.w800, size: 13),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _occupationLabel,
+              maxLength: 120,
+              decoration: const InputDecoration(
+                hintText: 'Businessman, Farmer, Homemaker, Student',
+                counterText: '',
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
               'Show on family tree',
               style: AppTheme.body(weight: FontWeight.w700, size: 13),
             ),
             Text(
-              'Education name or job title under the name on the tree card.',
+              'Education, job title or occupation under the name on the tree card.',
               style: AppTheme.body(size: 12, color: AppTheme.muted),
             ),
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
               children: [
-                ChoiceChip(
-                  label: const Text('Education'),
-                  selected: _treeCardShow == 'education',
-                  onSelected: (_) =>
-                      setState(() => _treeCardShow = 'education'),
-                ),
-                ChoiceChip(
-                  label: const Text('Job title'),
-                  selected: _treeCardShow == 'job',
-                  onSelected: (_) => setState(() => _treeCardShow = 'job'),
-                ),
+                for (final option in kTreeCardOptions)
+                  ChoiceChip(
+                    label: Text(option.$2),
+                    selected: normalizeTreeCardShow(_treeCardShow) == option.$1,
+                    onSelected: (_) =>
+                        setState(() => _treeCardShow = option.$1),
+                  ),
               ],
             ),
             const SizedBox(height: 10),

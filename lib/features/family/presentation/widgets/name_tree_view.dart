@@ -1,6 +1,11 @@
+import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../../app/theme.dart';
 import '../../../../core/utils/safe_bottom.dart';
@@ -28,6 +33,7 @@ class NameTreeView extends StatefulWidget {
     required this.relationships,
     this.onSelect,
     this.selectedId,
+    this.focusTick = 0,
     this.familyName = 'Family',
     this.theme,
   });
@@ -36,17 +42,22 @@ class NameTreeView extends StatefulWidget {
   final List<Map<String, dynamic>> relationships;
   final ValueChanged<FamilyMember>? onSelect;
   final String? selectedId;
+
+  /// Bumps on every search pick so the same person can be re-focused.
+  final int focusTick;
   final String familyName;
   final TreeTheme? theme;
 
   @override
-  State<NameTreeView> createState() => _NameTreeViewState();
+  State<NameTreeView> createState() => NameTreeViewState();
 }
 
-class _NameTreeViewState extends State<NameTreeView> {
+class NameTreeViewState extends State<NameTreeView> {
   final Set<int> _closedGens = <int>{};
   final TransformationController _tx = TransformationController();
   final GlobalKey _contentKey = GlobalKey();
+  final GlobalKey _captureKey = GlobalKey();
+  final Map<String, GlobalKey> _boxKeys = <String, GlobalKey>{};
   Size _viewport = Size.zero;
   Size _content = Size.zero;
   bool _userAdjustedZoom = false;
@@ -79,6 +90,14 @@ class _NameTreeViewState extends State<NameTreeView> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    if ((widget.selectedId ?? '').isNotEmpty && widget.focusTick > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _revealSelected());
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant NameTreeView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.members != widget.members ||
@@ -87,6 +106,155 @@ class _NameTreeViewState extends State<NameTreeView> {
       _fitSignature = null;
       WidgetsBinding.instance.addPostFrameCallback((_) => _measureAndFit());
     }
+    if ((widget.selectedId ?? '').isNotEmpty &&
+        (oldWidget.selectedId != widget.selectedId ||
+            oldWidget.focusTick != widget.focusTick)) {
+      _revealSelected();
+    }
+  }
+
+  GlobalKey _keyFor(String id) =>
+      _boxKeys.putIfAbsent(id, () => GlobalKey(debugLabel: 'nt-$id'));
+
+  /// Generation (1-based) of every person on the tree, spouses included.
+  Map<String, int> _depthById() {
+    final out = <String, int>{};
+    void walk(List<RootTreeNode> nodes, int depth) {
+      for (final node in nodes) {
+        out[node.id] = depth;
+        if ((node.spouseId ?? '').isNotEmpty) out[node.spouseId!] = depth;
+        if (node.children.isNotEmpty) walk(node.children, depth + 1);
+      }
+    }
+
+    walk(_forest, 1);
+    return out;
+  }
+
+  /// Search / selection: open hidden generations, then centre the person.
+  void _revealSelected() {
+    final id = widget.selectedId;
+    if (id == null || id.isEmpty) return;
+    final depth = _depthById()[id];
+    if (depth == null) return;
+    var changed = false;
+    for (var d = 1; d < depth; d++) {
+      if (_closedGens.remove(d)) changed = true;
+    }
+    if (changed) setState(() {});
+    void scroll() => _scrollToBox(id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      scroll();
+      Future<void>.delayed(const Duration(milliseconds: 160), () {
+        if (mounted) scroll();
+      });
+    });
+  }
+
+  void _scrollToBox(String id) {
+    final boxCtx = _boxKeys[id]?.currentContext;
+    final contentCtx = _contentKey.currentContext;
+    if (boxCtx == null || contentCtx == null || _viewport == Size.zero) return;
+    final box = boxCtx.findRenderObject() as RenderBox?;
+    final content = contentCtx.findRenderObject() as RenderBox?;
+    if (box == null || content == null || !box.hasSize || !content.hasSize) {
+      return;
+    }
+    // Position inside the (untransformed) content, plus the padding the
+    // InteractiveViewer child adds around it.
+    final local = box.localToGlobal(Offset.zero, ancestor: content);
+    final center = Offset(
+      local.dx + box.size.width / 2 + 16,
+      local.dy + box.size.height / 2 + 24,
+    );
+    final scale = _zoom.clamp(0.85, 1.6).toDouble();
+    _tx.value = Matrix4.identity()
+      ..translateByDouble(
+        _viewport.width / 2 - center.dx * scale,
+        _viewport.height / 2 - center.dy * scale,
+        0,
+        1,
+      )
+      ..scaleByDouble(scale, scale, scale, 1);
+    _userAdjustedZoom = true;
+    if (mounted) setState(() {});
+  }
+
+  /// Export the whole name tree as a PNG and open the share sheet
+  /// (web NameTreeView `download`).
+  Future<void> exportPng(String familyName) async {
+    final boundary =
+        _captureKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+    if (boundary == null || _forest.isEmpty) {
+      throw Exception('Name tree is not ready');
+    }
+    const pixelRatio = 2.0;
+    const pad = 40.0;
+    const header = 64.0;
+    final body = await boundary.toImage(pixelRatio: pixelRatio);
+    final width = body.width / pixelRatio + pad * 2;
+    final height = body.height / pixelRatio + header + pad;
+
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.scale(pixelRatio);
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, width, height),
+      Paint()..color = widget.theme?.canvasBg ?? const Color(0xFFF8FAFC),
+    );
+    final title = TextPainter(
+      text: TextSpan(
+        text: familyName,
+        style: TextStyle(
+          color: widget.theme?.cardText ?? const Color(0xFF0F172A),
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+      ellipsis: '…',
+    )..layout(maxWidth: width - pad * 2);
+    title.paint(canvas, const Offset(pad, 14));
+    final sub = TextPainter(
+      text: TextSpan(
+        text: '$_people ${_people == 1 ? 'person' : 'people'} · name tree',
+        style: TextStyle(
+          color: widget.theme?.cardMuted ?? const Color(0xFF64748B),
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: width - pad * 2);
+    sub.paint(canvas, const Offset(pad, 42));
+    canvas.save();
+    canvas.translate(pad, header);
+    canvas.scale(1 / pixelRatio);
+    canvas.drawImage(body, Offset.zero, Paint());
+    canvas.restore();
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(
+      (width * pixelRatio).ceil(),
+      (height * pixelRatio).ceil(),
+    );
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    body.dispose();
+    image.dispose();
+    if (bytes == null) throw Exception('Could not download the name tree');
+
+    final safe = familyName.replaceAll(RegExp(r'[^\w\- ]+'), '').trim();
+    final dir = await getTemporaryDirectory();
+    final file = File(
+      '${dir.path}/${safe.isEmpty ? 'family' : safe}-name-tree.png',
+    );
+    await file.writeAsBytes(bytes.buffer.asUint8List());
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(file.path)],
+        text: '$familyName name tree',
+      ),
+    );
   }
 
   void _expandAll() {
@@ -367,24 +535,30 @@ class _NameTreeViewState extends State<NameTreeView> {
                               padding: const EdgeInsets.fromLTRB(16, 24, 32, 72),
                               child: KeyedSubtree(
                                 key: _contentKey,
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    for (final root in forest)
-                                      _NameNode(
-                                        node: root,
-                                        depth: 1,
-                                        selectedId: widget.selectedId,
-                                        closedGens: _closedGens,
-                                        onSelect: _select,
-                                        lineColor: lineColor,
-                                        spouseLine: spouseLine,
-                                        boxBg: boxBg,
-                                        boxBorder: boxBorder,
-                                        boxText: boxText,
-                                        boxMuted: boxMuted,
-                                      ),
-                                  ],
+                                child: RepaintBoundary(
+                                  key: _captureKey,
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      for (final root in forest)
+                                        _NameNode(
+                                          node: root,
+                                          depth: 1,
+                                          selectedId: widget.selectedId,
+                                          focusTick: widget.focusTick,
+                                          boxKeyFor: _keyFor,
+                                          closedGens: _closedGens,
+                                          onSelect: _select,
+                                          lineColor: lineColor,
+                                          spouseLine: spouseLine,
+                                          boxBg: boxBg,
+                                          boxBorder: boxBorder,
+                                          boxText: boxText,
+                                          boxMuted: boxMuted,
+                                        ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -481,6 +655,8 @@ class _NameNode extends StatelessWidget {
     required this.node,
     required this.depth,
     required this.selectedId,
+    required this.focusTick,
+    required this.boxKeyFor,
     required this.closedGens,
     required this.onSelect,
     required this.lineColor,
@@ -494,6 +670,8 @@ class _NameNode extends StatelessWidget {
   final RootTreeNode node;
   final int depth;
   final String? selectedId;
+  final int focusTick;
+  final GlobalKey Function(String id) boxKeyFor;
   final Set<int> closedGens;
   final ValueChanged<String> onSelect;
   final Color lineColor;
@@ -510,6 +688,17 @@ class _NameNode extends StatelessWidget {
     final hasSpouse =
         (node.spouseId ?? '').isNotEmpty && (node.spouse ?? '').trim().isNotEmpty;
 
+    Widget box(String id, String name) => _NameBox(
+          key: boxKeyFor(id),
+          name: name,
+          selected: id == selectedId,
+          focusTick: focusTick,
+          onTap: () => onSelect(id),
+          bg: boxBg,
+          border: boxBorder,
+          text: boxText,
+        );
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Column(
@@ -518,14 +707,7 @@ class _NameNode extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _NameBox(
-                  name: node.name,
-                  selected: node.id == selectedId,
-                  onTap: () => onSelect(node.id),
-                  bg: boxBg,
-                  border: node.id == selectedId ? AppTheme.forest : boxBorder,
-                  text: boxText,
-                ),
+                box(node.id, node.name),
                 Container(
                   width: 18,
                   height: 3,
@@ -535,26 +717,11 @@ class _NameNode extends StatelessWidget {
                     borderRadius: BorderRadius.circular(99),
                   ),
                 ),
-                _NameBox(
-                  name: node.spouse!,
-                  selected: node.spouseId == selectedId,
-                  onTap: () => onSelect(node.spouseId!),
-                  bg: boxBg,
-                  border:
-                      node.spouseId == selectedId ? AppTheme.forest : boxBorder,
-                  text: boxText,
-                ),
+                box(node.spouseId!, node.spouse!),
               ],
             )
           else
-            _NameBox(
-              name: node.name,
-              selected: node.id == selectedId,
-              onTap: () => onSelect(node.id),
-              bg: boxBg,
-              border: node.id == selectedId ? AppTheme.forest : boxBorder,
-              text: boxText,
-            ),
+            box(node.id, node.name),
           if (showKids) ...[
             Container(width: 2, height: 20, color: lineColor),
             IntrinsicWidth(
@@ -575,6 +742,8 @@ class _NameNode extends StatelessWidget {
                               node: child,
                               depth: depth + 1,
                               selectedId: selectedId,
+                              focusTick: focusTick,
+                              boxKeyFor: boxKeyFor,
                               closedGens: closedGens,
                               onSelect: onSelect,
                               lineColor: lineColor,
@@ -606,10 +775,14 @@ class _NameNode extends StatelessWidget {
   }
 }
 
-class _NameBox extends StatelessWidget {
+/// Name-only box. The searched / selected person gets the web's amber
+/// highlight with a short pulse.
+class _NameBox extends StatefulWidget {
   const _NameBox({
+    super.key,
     required this.name,
     required this.selected,
+    required this.focusTick,
     required this.onTap,
     required this.bg,
     required this.border,
@@ -618,46 +791,99 @@ class _NameBox extends StatelessWidget {
 
   final String name;
   final bool selected;
+  final int focusTick;
   final VoidCallback onTap;
   final Color bg;
   final Color border;
   final Color text;
 
   @override
+  State<_NameBox> createState() => _NameBoxState();
+}
+
+class _NameBoxState extends State<_NameBox>
+    with SingleTickerProviderStateMixin {
+  static const _amber = Color(0xFFF59E0B);
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.selected && widget.focusTick > 0) _pulse.forward(from: 0);
+  }
+
+  @override
+  void didUpdateWidget(covariant _NameBox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected &&
+        (!oldWidget.selected || oldWidget.focusTick != widget.focusTick)) {
+      _pulse.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Material(
-      color: bg,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        onTap: onTap,
+    final selected = widget.selected;
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, child) {
+        // Three soft pulses, then rest on the static highlight.
+        final t = _pulse.isAnimating ? _pulse.value : 1.0;
+        final wave = t >= 1 ? 0.0 : (math.sin(t * math.pi * 6)).abs();
+        return Transform.scale(
+          scale: selected ? 1 + 0.05 * wave : 1,
+          child: child,
+        );
+      },
+      child: Material(
+        color: selected ? const Color(0xFFFFFBEB) : widget.bg,
         borderRadius: BorderRadius.circular(10),
-        child: Container(
-          constraints: const BoxConstraints(minWidth: 96, maxWidth: 148),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: border,
-              width: selected ? 2 : 1.2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.05),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
+        child: InkWell(
+          onTap: widget.onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 96, maxWidth: 148),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: selected ? _amber : widget.border,
+                width: selected ? 2.4 : 1.2,
               ),
-            ],
-          ),
-          child: Text(
-            name,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
-              color: text,
-              height: 1.2,
+              boxShadow: [
+                if (selected)
+                  BoxShadow(
+                    color: _amber.withValues(alpha: 0.35),
+                    blurRadius: 0,
+                    spreadRadius: 4,
+                  ),
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Text(
+              widget.name,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: selected ? const Color(0xFF0F172A) : widget.text,
+                height: 1.2,
+              ),
             ),
           ),
         ),

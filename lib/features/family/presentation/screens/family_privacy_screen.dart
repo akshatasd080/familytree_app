@@ -7,6 +7,7 @@ import '../../../../core/utils/phone_utils.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
 import '../../../../core/widgets/responsive.dart';
 import '../../data/family_api_service.dart';
+import '../../domain/ego_tree.dart' show normalizeTreeCardShow;
 import '../../domain/profile_privacy.dart';
 
 /// Privacy controls (same fields as web Profile privacy toggles).
@@ -34,7 +35,10 @@ class _FamilyPrivacyScreenState extends State<FamilyPrivacyScreen>
     ),
     ('bloodGroup', 'Blood group', 'Who can see your blood group'),
     ('education', 'Education', 'Who can see your education history'),
-    ('job', 'Job', 'Who can see your job titles and workplaces'),
+    ('job', 'Job', 'Who can see your job titles, occupation and workplaces'),
+    ('facebook', 'Facebook', 'Who can see your Facebook profile link'),
+    ('instagram', 'Instagram', 'Who can see your Instagram profile link'),
+    ('linkedin', 'LinkedIn', 'Who can see your LinkedIn profile link'),
   ];
 
   @override
@@ -115,7 +119,12 @@ class _FamilyPrivacyScreenState extends State<FamilyPrivacyScreen>
         'dateOfMarriage': _profile['dateOfMarriage'],
         'bloodGroup': _profile['bloodGroup'] ?? '',
         'about': _profile['about'] ?? '',
-        'treeCardShow': _profile['treeCardShow'] ?? 'education',
+        'treeCardShow': normalizeTreeCardShow(_profile['treeCardShow']),
+        // The server replaces these on every save, so send the saved values back.
+        'occupationLabel': (_profile['occupationLabel'] ?? '').toString(),
+        'facebook': (_profile['facebook'] ?? '').toString(),
+        'instagram': (_profile['instagram'] ?? '').toString(),
+        'linkedin': (_profile['linkedin'] ?? '').toString(),
         'educations': educations,
         'jobs': jobs,
         'privacy': _privacy,

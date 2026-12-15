@@ -9,7 +9,10 @@ import '../../data/models/family_models.dart';
 import '../../domain/ego_tree.dart';
 import '../../domain/family_graph_layout.dart';
 import '../../domain/profile_privacy.dart';
+import '../../domain/social_links.dart';
+import 'avatar_preview_dialog.dart';
 import 'member_preview_sheet.dart';
+import 'social_badge.dart';
 
 /// Web-parity profile panel opened from the Family Tree.
 ///
@@ -608,23 +611,27 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          CircleAvatar(
-                            radius: 30,
-                            backgroundColor:
-                                AppTheme.forest.withValues(alpha: 0.12),
-                            backgroundImage:
-                                url != null ? NetworkImage(url) : null,
-                            child: url == null
-                                ? Text(
-                                    _member.name.isNotEmpty
-                                        ? _member.name[0].toUpperCase()
-                                        : '?',
-                                    style: AppTheme.display(
-                                      size: 22,
-                                      color: AppTheme.forest,
-                                    ),
-                                  )
-                                : null,
+                          AvatarPreviewTap(
+                            src: url,
+                            name: _member.name,
+                            child: CircleAvatar(
+                              radius: 30,
+                              backgroundColor:
+                                  AppTheme.forest.withValues(alpha: 0.12),
+                              backgroundImage:
+                                  url != null ? NetworkImage(url) : null,
+                              child: url == null
+                                  ? Text(
+                                      _member.name.isNotEmpty
+                                          ? _member.name[0].toUpperCase()
+                                          : '?',
+                                      style: AppTheme.display(
+                                        size: 22,
+                                        color: AppTheme.forest,
+                                      ),
+                                    )
+                                  : null,
+                            ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -640,6 +647,19 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                                       _member.name,
                                       style: AppTheme.display(size: 20),
                                     ),
+                                    for (final f in kSocialFields)
+                                      if ((enriched[f.key] ?? '')
+                                          .toString()
+                                          .trim()
+                                          .isNotEmpty)
+                                        SocialBadge(
+                                          network: f.key,
+                                          size: 24,
+                                          url: enriched[f.key]
+                                              .toString()
+                                              .trim(),
+                                          label: f.label,
+                                        ),
                                     if (_isMe)
                                       Container(
                                         padding: const EdgeInsets.symmetric(

@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Family tree</title>
+<style>
+/* layout: toolbar, full-height chart, detail strip */
+:root{--bg:#f6f8f7;--panel:#fff;--fg:#17221f;--mute:#5b6b66;--line:#d3ddd9;--edge:#a9bab4;--hi:#c2571a;--b0:#3f5f7a;--b1:#0f7b6c;--b2:#6a4fb3;--b3:#a8456b;--b4:#7a6a12;--b5:#2f6db5}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1516;--panel:#162022;--fg:#e6eeeb;--mute:#94a7a1;--line:#2a393b;--edge:#43585a;--hi:#ffb257;--b0:#9bc0de;--b1:#53cdb8;--b2:#b7a2f5;--b3:#ee92b4;--b4:#d9c45c;--b5:#7fb6f2;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1516;--panel:#162022;--fg:#e6eeeb;--mute:#94a7a1;--line:#2a393b;--edge:#43585a;--hi:#ffb257;--b0:#9bc0de;--b1:#53cdb8;--b2:#b7a2f5;--b3:#ee92b4;--b4:#d9c45c;--b5:#7fb6f2;color-scheme:dark}
+:root[data-skin="light"]{--bg:#f6f8f7;--panel:#ffffff;--fg:#17221f;--mute:#5b6b66;--line:#d3ddd9;--edge:#a9bab4;--hi:#c2571a;--b0:#3f5f7a;--b1:#0f7b6c;--b2:#6a4fb3;--b3:#a8456b;--b4:#7a6a12;--b5:#2f6db5;color-scheme:light}
+:root[data-skin="parchment"]{--bg:#f3e9d2;--panel:#fdf7e8;--fg:#3b2a17;--mute:#7a6444;--line:#dcc9a1;--edge:#b39b6d;--hi:#a3341f;--b0:#7b4a1e;--b1:#4f6b2a;--b2:#8a3b2e;--b3:#9a6a0a;--b4:#2f5d62;--b5:#6b4266;color-scheme:light}
+:root[data-skin="sky"]{--bg:#eaf4fd;--panel:#ffffff;--fg:#0f2a44;--mute:#4c6782;--line:#c4dcf0;--edge:#8bb5d9;--hi:#d1495b;--b0:#1c5d99;--b1:#0b7a8a;--b2:#5b4bb0;--b3:#a63f7a;--b4:#8a6100;--b5:#2b6fd6;color-scheme:light}
+:root[data-skin="garden"]{--bg:#eef6e8;--panel:#fbfef8;--fg:#1d3319;--mute:#55704f;--line:#cbe0bf;--edge:#93b583;--hi:#b0561a;--b0:#2f6b2f;--b1:#0f766e;--b2:#6d7a10;--b3:#9a5b13;--b4:#2d6a9f;--b5:#8c3f6b;color-scheme:light}
+:root[data-skin="rose"]{--bg:#fdf0f2;--panel:#fffafb;--fg:#3d1a26;--mute:#80576a;--line:#f0ccd5;--edge:#d79cae;--hi:#7b2cbf;--b0:#a4133c;--b1:#b5541c;--b2:#6a3d9a;--b3:#0f6e78;--b4:#8a5a00;--b5:#3a56a8;color-scheme:light}
+:root[data-skin="dark"]{--bg:#0e1516;--panel:#162022;--fg:#e6eeeb;--mute:#94a7a1;--line:#2a393b;--edge:#43585a;--hi:#ffb257;--b0:#9bc0de;--b1:#53cdb8;--b2:#b7a2f5;--b3:#ee92b4;--b4:#d9c45c;--b5:#7fb6f2;color-scheme:dark}
+:root[data-skin="maroon"]{--bg:#2a0f14;--panel:#3d171e;--fg:#fbeedc;--mute:#d0ab95;--line:#6b2f39;--edge:#a8695a;--hi:#f2c14e;--b0:#f2c14e;--b1:#f49a7a;--b2:#e6b3c6;--b3:#9fd3b0;--b4:#c9b6f2;--b5:#9cc9ee;color-scheme:dark}
+:root[data-skin="midnight"]{--bg:#0b1230;--panel:#151f47;--fg:#e8edff;--mute:#9aa8d6;--line:#2c3a72;--edge:#56669f;--hi:#ffcf5c;--b0:#8fd0ff;--b1:#6ee7c8;--b2:#c3a6ff;--b3:#ff9ec4;--b4:#ffd66b;--b5:#7fb0ff;color-scheme:dark}
+#wrap{background:var(--bg)}
+:root[data-back="dots"] #wrap{background:radial-gradient(var(--line) 1.6px,transparent 2px) 0 0/22px 22px,var(--bg)}
+:root[data-back="grid"] #wrap{background:linear-gradient(var(--line) 1px,transparent 1px) 0 0/32px 32px,linear-gradient(90deg,var(--line) 1px,transparent 1px) 0 0/32px 32px,var(--bg)}
+:root[data-back="night"] #wrap{background:radial-gradient(circle at 88% 14%,#fff6d8 0 20px,rgba(255,246,216,.25) 38px,transparent 130px),radial-gradient(#fff 1px,transparent 1.6px) 0 0/97px 89px,radial-gradient(rgba(255,255,255,.6) 1px,transparent 1.5px) 41px 37px/143px 131px,linear-gradient(#0a1429,#12233a 55%,#0f2a2a)}
+:root[data-back="sunrise"] #wrap{background:radial-gradient(circle at 50% 108%,#ffd27a 0 12%,rgba(255,210,122,.4) 35%,transparent 65%),linear-gradient(#cfe6ff,#fde7ef 60%,#ffe9c7)}
+:root[data-back="forest"] #wrap{background:radial-gradient(ellipse at 15% 115%,#2f6b45 0 28%,transparent 29%),radial-gradient(ellipse at 60% 125%,#24573a 0 38%,transparent 39%),radial-gradient(ellipse at 95% 112%,#2f6b45 0 24%,transparent 25%),linear-gradient(#0c1f1a,#163a2b)}
+:root[data-back="night"] .gen,:root[data-back="forest"] .gen{fill:#dce8ff}
+:root[data-back="night"] path:not(.on):not(.rule),:root[data-back="forest"] path:not(.on):not(.rule){stroke:#8fa6c4}
+:root[data-back="sunrise"] .gen{fill:#4a3550}
+#look{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--line);font-size:13px;color:var(--mute)}
+#skins,#bgs{display:flex;flex-wrap:wrap;gap:6px;margin-right:12px}
+#look button{padding:3px 10px;display:flex;gap:6px;align-items:center}
+#look i{width:12px;height:12px;border-radius:50%;border:1px solid var(--mute)}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column}
+header,#info,#load{padding:10px 16px}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-bottom:1px solid var(--line)}
+h1{font:600 20px "Fraunces",Georgia,serif;margin:0}
+#count{color:var(--mute);font-size:13px;margin-right:auto}
+select,button,input,textarea,.file{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+button,.file{cursor:pointer}
+button[aria-pressed="true"]{border-color:var(--hi);color:var(--hi)}
+:focus-visible{outline:2px solid var(--hi);outline-offset:1px}
+#q{width:170px}
+#sz{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--mute)}
+#size{width:120px;padding:0;accent-color:var(--hi)}
+#pct{min-width:38px}
+#hbar{display:flex;gap:8px;align-items:center;padding:6px 16px;border-top:1px solid var(--line)}
+#hbar input{flex:1;min-width:0;padding:0;accent-color:var(--hi);cursor:pointer}
+#hbar button{padding:2px 12px}
+#genbar,#gens{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}
+#genbar{padding:8px 16px;border-bottom:1px solid var(--line);color:var(--mute)}
+#genbar button{padding:3px 10px;min-width:34px}
+#gens button[aria-pressed="false"]{opacity:.45;border-style:dashed}
+path.jump{stroke-dasharray:5 4}
+#wrap{flex:1;min-height:280px;position:relative}
+svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;font-size:13px}
+path{fill:none;stroke:var(--edge);stroke-width:1.2}
+path.on{stroke:var(--hi);stroke-width:3}
+.card{fill:var(--panel);stroke:var(--edge);stroke-width:1.2}
+.n text{stroke:none}
+.card~text{font-size:18.5px}
+.n.on .card{stroke:var(--hi);stroke-width:2.5}
+.fold circle{fill:var(--panel);stroke:var(--edge);stroke-width:1.2}
+.fold text{font-size:10px}
+.gen{fill:var(--mute);font-weight:600;font-size:17px;stroke:none}
+.band{fill:var(--panel)}
+path.rule{stroke:var(--line);stroke-width:1.2}
+text{fill:var(--fg);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+.n{cursor:pointer}
+.n.on>circle{stroke:var(--hi);stroke-width:4px}
+.n.on text{fill:var(--hi);font-weight:600}
+#info{border-top:1px solid var(--line);font-size:14px;min-height:22px}
+#load{border-top:1px solid var(--line);font-size:13px;color:var(--mute)}
+#load textarea{width:100%;box-sizing:border-box;height:90px;margin-block:8px;font-family:ui-monospace,monospace}
+#err{color:var(--hi)}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;600&display=swap">
+<style>body{margin:0}[hidden]{display:none!important}body.embed #hbar,body.embed #info{display:none!important}</style>
+</head>
+<body>
+<header>
+<h1 id="title">Family tree</h1><span id="count"></span>
+<input id="q" type="search" placeholder="Search a name" aria-label="Search a name" list="names"><datalist id="names"></datalist>
+<button id="vt" aria-pressed="true">Tree</button><button id="vc" aria-pressed="false">Circle</button>
+<button id="play">▶ Play</button><button id="read">Go to start</button><button id="fit">Whole tree</button><button id="unfocus" hidden>Show full tree</button><button id="zi" aria-label="Zoom in">+</button><button id="zo" aria-label="Zoom out">−</button><label id="sz">Size <input id="size" type="range" min="5" max="200" value="100"><output id="pct"></output></label><button id="opts">Hide options</button>
+</header>
+<div id="look"><span>Theme</span><div id="skins"></div><span>Background</span><div id="bgs"></div></div>
+<div id="genbar"><span>Generations</span><div id="gens"></div><button id="gall">All</button><button id="gnone">None</button><span id="showing" aria-live="polite"></span></div>
+<div id="wrap"><svg id="svg" role="img" aria-label="Family tree chart"><defs><clipPath id="avc" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath></defs><g id="g"></g></svg></div>
+<div id="hbar" hidden><button id="hl" aria-label="Scroll left">◀</button><input id="hs" type="range" min="0" step="1" value="0" aria-label="Scroll tree left to right"><button id="hr" aria-label="Scroll right">▶</button></div>
+<div id="info" aria-live="polite">Tap a person to see their line back to the root.</div>
+<details id="load"><summary>Load your own family list</summary>
+<p>Columns: id, name, parent_id, spouse. Leave parent_id empty for the eldest ancestor. Choose a CSV file or paste the rows. In Excel, use Save As, then CSV.</p>
+<label class="file">Choose CSV file <input id="file" type="file" accept=".csv,text/csv,.txt" hidden></label>
+<textarea id="csv" aria-label="Paste CSV rows" placeholder="id,name,parent_id,spouse&#10;1,Name,,Spouse name&#10;2,Child name,1,"></textarea>
+<button id="use">Show this family</button> <button id="reset">Clear list</button> <span id="err" role="alert"></span>
+<p>Your list is saved only in this browser.</p>
+</details>
+<script>
+const NS="http://www.w3.org/2000/svg",$=i=>document.getElementById(i),svg=$("svg"),g=$("g");
+function parseCSV(t){const rows=[];let row=[],c="",q=false;const sep=t.split("\n")[0].includes("\t")?"\t":",";
+for(let i=0;i<t.length;i++){const x=t[i];if(q){if(x=='"'){if(t[i+1]=='"'){c+='"';i++}else q=false}else c+=x}else if(x=='"'&&!c)q=true;else if(x==sep){row.push(c);c=""}else if(x=="\n"){row.push(c);rows.push(row);row=[];c=""}else if(x!="\r")c+=x}
+row.push(c);rows.push(row);const f=rows.filter(r=>r.some(v=>v.trim()));if(f.length<2)throw"Add a header row and at least one person.";
+const h=f[0].map(v=>v.replace(/^﻿/,"").trim().toLowerCase()),at=k=>h.indexOf(k);
+if(at("id")<0||at("name")<0||at("parent_id")<0)throw"The first row needs the columns id, name, parent_id.";
+return f.slice(1).map(r=>{const v=k=>(r[at(k)]||"").trim();return{id:v("id"),name:v("name"),parent:v("parent_id"),spouse:at("spouse")<0?"":v("spouse")}})}
+let people,by,roots,pos,sel=null,fcs=null,fset=null,view="tree",T={x:0,y:0,k:1};
+// focus mode: clicking a person shows only their own family (ancestor line + all descendants)
+function setFocus(p){fcs=p;fset=null;if(!p)return;fset=new Set();for(let q=p;q;q=by.get(q.parent))fset.add(q.id);const add=q=>{fset.add(q.id);q.kids.forEach(add)};add(p)}
+function showFocus(){const b=$("unfocus");b.hidden=!fcs;if(fcs)b.textContent="✕ Show full tree · "+fcs.name;else if(window.parent!==window)window.parent.postMessage({type:"parivaar-cleared"},"*")}
+function build(list){const m=new Map();for(const p of list){if(!p.id||!p.name)throw"Every row needs an id and a name.";if(m.has(p.id))throw"The id "+p.id+" is used twice.";m.set(p.id,{...p,kids:[]})}
+const rs=[];for(const p of m.values()){if(!p.parent)rs.push(p);else if(!m.has(p.parent))throw p.name+" has parent_id "+p.parent+", which is not in the list.";else m.get(p.parent).kids.push(p)}
+let seen=0;const walk=(p,d,b)=>{seen++;p.depth=d;p.branch=b;p.kids.forEach((c,i)=>walk(c,d+1,d==0?1+i%5:b))};rs.forEach(r=>walk(r,0,0));
+if(seen!==m.size)throw"Some parent_id values form a loop. Check who is listed as whose parent.";people=[...m.values()];by=m;roots=rs;sel=null;fcs=fset=null}
+const off=new Set();
+const vkids=p=>shown(p).flatMap(c=>off.has(c.depth)?vkids(c):[c]);
+let cols=[];
+function layout(){let leaf=0;vis=[];
+cols=[...new Set(people.filter(p=>!fset||fset.has(p.id)).map(p=>p.depth))].sort((a,b)=>a-b).filter(d=>!off.has(d));
+const top=roots.filter(r=>!fset||fset.has(r.id)).flatMap(r=>off.has(r.depth)?vkids(r):[r]);
+const slot=p=>{vis.push(p);const c=vkids(p);p.s=c.length?(c.map(slot),view=="tree"?c[0].s:(c[0].s+c.at(-1).s)/2):leaf++;return p.s};top.forEach(slot);
+if(view=="tree"){const merge=list=>{const acc=new Map(),offs=[];let prev=-1;for(const sh of list){let o=prev+1;for(const [c,[lo]] of sh)if(acc.has(c))o=Math.max(o,acc.get(c)[1]+1-lo);
+for(const [c,[lo,hi]] of sh){const a=acc.get(c);acc.set(c,a?[Math.min(a[0],lo+o),Math.max(a[1],hi+o)]:[lo+o,hi+o])}offs.push(o);prev=o}return[acc,offs]};
+const shape=p=>{const kids=vkids(p),[acc,offs]=merge(kids.map(shape));kids.forEach((c,i)=>c.off=offs[i]);acc.set(cols.indexOf(p.depth),[0,0]);return acc};
+const offs=merge(top.map(shape))[1],set=(p,r)=>{p.s=r;vkids(p).forEach(c=>set(c,r+c.off))};top.forEach((p,i)=>set(p,offs[i]))}
+const one=top.length>1?1:0,lab=Math.max(0,...vis.filter(p=>vkids(p).length).map(p=>((p.spouse?p.name.length+p.spouse.length+3:p.name.length)*8.2)+(p.photo?44:32))),ring=Math.max(120,lab,leaf*22/(2*Math.PI)/Math.max(cols.length-1+one,1));
+for(const p of vis){const col=cols.indexOf(p.depth);if(view=="tree"){p.x=col*W;p.y=(p.s+1)*42+6}else{p.a=p.s/leaf*2*Math.PI;p.r=(col+one)*ring;p.x=p.r*Math.cos(p.a);p.y=p.r*Math.sin(p.a)}}}
+const el=(t,a,par)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);par.appendChild(e);return e};
+const W=246,CW=202,shown=p=>p.shut?[]:fset?p.kids.filter(c=>fset.has(c.id)):p.kids,count=p=>p.kids.reduce((n,c)=>n+1+count(c),0);let vis=[];
+function line(){const s=new Set();for(let p=sel;p;p=by.get(p.parent))s.add(p.id);return s}
+function draw(){layout();g.textContent="";const on=line();
+const tree=view=="tree"&&vis.length,body=el("g",{},g),pin=el("g",{},g),lead=el("g",{},g);
+if(tree){el("rect",{x:-1e5,y:-1e5,width:2e5,height:1e5+21,class:"band"},pin);el("path",{d:"M-100000 21H100000",class:"rule"},pin);
+el("rect",{x:-1e4,y:-1e5,width:1e4+CW+10,height:1e5+20,class:"band"},lead);
+cols.forEach((d,i)=>el("text",{x:i*W+CW/2,y:-34,"text-anchor":"middle",class:"gen","data-c":i},i?pin:lead).textContent="Generation "+(d+1))}
+const links=[];for(const p of vis)for(const c of vkids(p)){let d;if(view=="tree"){const x=p.x+CW,m=x+(W-CW)/2;d=`M${x} ${p.y}H${m}V${c.y}H${c.x}`}else{const m=(p.r+c.r)/2,pa=p.r?p.a:c.a;d=`M${p.x} ${p.y}C${m*Math.cos(pa)} ${m*Math.sin(pa)} ${m*Math.cos(c.a)} ${m*Math.sin(c.a)} ${c.x} ${c.y}`}links.push([on.has(c.id),d,c.depth-p.depth>1,cols.indexOf(c.depth),c.id])}
+links.sort((a,b)=>a[0]-b[0]).forEach(([h,d,j,col,id])=>el("path",{d,class:(h?"on ":"")+(j?"jump":""),"data-c":col,"data-id":id},body));
+for(const p of vis){const n=el("g",{class:"n"+(on.has(p.id)?" on":""),transform:`translate(${p.x} ${p.y})`,tabindex:0,role:"button","aria-label":p.name},body),fade=n.dataset.c=cols.indexOf(p.depth),label=p.spouse?p.name+" + "+p.spouse:p.name,col=`var(--b${p.depth%6})`;n.dataset.id=p.id;
+if(view=="tree"){el("rect",{x:0,y:-14,width:CW,height:28,rx:7,class:"card"},n);el("rect",{x:6,y:-9,width:4,height:18,rx:2,style:`fill:${col}`},n);
+const t=el("text",{x:17,y:6},n);t.textContent=label;if(t.getComputedTextLength()>CW-28){t.setAttribute("textLength",CW-28);t.setAttribute("lengthAdjust","spacingAndGlyphs")}
+if(p.kids.length){const f=el("g",{class:"fold",transform:`translate(${CW} 0)`},n);el("circle",{r:p.shut?11:7},f);el("text",{y:3.5,"text-anchor":"middle"},f).textContent=p.shut?"+"+count(p):"−"}}
+else{const ph=!!p.photo;el("circle",{r:ph?15:6,style:`fill:${col}`},n);
+if(ph){const im=el("image",{href:p.photo,x:-12,y:-12,width:24,height:24,"clip-path":"url(#avc)",preserveAspectRatio:"xMidYMid slice"},n);im.addEventListener("error",()=>im.remove())}
+const gap=ph?21:10,deg=p.a*180/Math.PI,flip=deg>90&&deg<270;el("text",p.r?{x:flip?-gap:gap,y:-9,"text-anchor":flip?"end":"start",transform:`rotate(${flip?deg+180:deg})`}:{y:ph?-22:-12,"text-anchor":"middle"},n).textContent=label}}}
+function bounds(){if(view!="tree"||!vis.length)return g.getBBox();const c=g.firstChild.getBBox();return{x:0,y:-55,width:Math.max(c.x+c.width,(cols.length-1)*W+CW+12),height:Math.max(c.y+c.height,20)+55}}
+const apply=()=>{if(view=="tree"&&vis.length){const b=bounds(),px=16,py=8+55*T.k;T.x=Math.min(T.x,px);if(b.width*T.k+32<=svg.clientWidth)T.x=px;T.y=Math.min(T.y,py);const dy=(py-T.y)/T.k,[,pin,lead]=g.children;pin.setAttribute("transform",`translate(0 ${dy})`);lead.setAttribute("transform",`translate(${(px-T.x)/T.k} ${dy})`)}g.setAttribute("transform",`translate(${T.x} ${T.y}) scale(${T.k})`);$("size").value=Math.round(T.k*100);$("pct").textContent=Math.round(T.k*100)+"%";sync()};
+function sync(){const b=bounds(),max=Math.ceil(b.width*T.k+32-svg.clientWidth),show=max>0;$("hbar").hidden=!show;if(show){$("hs").max=max;$("hs").value=16-(T.x+b.x*T.k)}}
+function fit(){const b=bounds(),w=svg.clientWidth,h=svg.clientHeight;if(!b.width||!b.height)return;T.k=Math.min((w-16)/b.width,(h-16)/b.height,1.4);T.x=(w-b.width*T.k)/2-b.x*T.k;T.y=(h-b.height*T.k)/2-b.y*T.k;apply()}
+let whole=true;
+function home(){if(view!="tree"||whole)return fit();const b=bounds(),w=svg.clientWidth;if(!b.width)return;T.k=w<700?.85:1;T.x=Math.max(16,(w-b.width*T.k)/2)-b.x*T.k;T.y=14-b.y*T.k;apply()}
+function zoom(f,cx=svg.clientWidth/2,cy=svg.clientHeight/2){whole=false;const k=Math.min(4,Math.max(.05,T.k*f));T.x=cx-(cx-T.x)*k/T.k;T.y=cy-(cy-T.y)*k/T.k;T.k=k;apply()}
+function select(p,center){if(fset&&!fset.has(p.id)){setFocus(null);showFocus()}sel=p;if(off.delete(p.depth))chips();for(let q=by.get(p.parent);q;q=by.get(q.parent))q.shut=false;draw();const path=[];for(let q=p;q;q=by.get(q.parent))path.unshift(q.name);
+$("info").textContent=`${p.name}${p.spouse?" (spouse: "+p.spouse+")":""}. Generation ${p.depth+1}, children: ${p.kids.length}. Line: ${path.join(" › ")}`;
+notify(p);if(center){whole=false;T.k=Math.max(T.k,1);T.x=svg.clientWidth/2-p.x*T.k;T.y=svg.clientHeight/2-p.y*T.k;apply()}}
+const STEP=1300;
+// root first, then each line grows from parent to child and the person is added at its end
+function play(){const hi=getComputedStyle(document.documentElement).getPropertyValue("--hi").trim(),at=new Map(),cols_=new Map();
+const nodes=[...g.querySelectorAll(".n")];for(const n of nodes){n.getAnimations({subtree:true}).forEach(a=>a.cancel());const c=+n.dataset.c;if(!cols_.has(c))cols_.set(c,[]);cols_.get(c).push(n)}
+const y=n=>+n.getAttribute("transform").split(/[ ,)]+/)[1];
+for(const [c,list] of cols_){list.sort((a,b)=>y(a)-y(b));list.forEach((n,i)=>at.set(n.dataset.id,c*STEP+(c?i/list.length*600:0)))}
+for(const e of g.querySelectorAll("path[data-c]")){e.getAnimations().forEach(a=>a.cancel());const start=Math.max(0,at.get(e.dataset.id)-700);
+if(e.classList.contains("jump")){e.animate([{opacity:0},{opacity:1}],{delay:start,duration:700,fill:"backwards"});continue}
+e.setAttribute("pathLength",1);const d="1 1";e.animate([{strokeDasharray:d,strokeDashoffset:1,stroke:hi,strokeWidth:"5px",opacity:0},{strokeDasharray:d,strokeDashoffset:.98,stroke:hi,strokeWidth:"5px",opacity:1,offset:.03},{strokeDasharray:d,strokeDashoffset:0,stroke:hi,strokeWidth:"5px",opacity:1,offset:.6},{strokeDasharray:d,strokeDashoffset:0}],{delay:start,duration:1150,fill:"backwards"}).finished.then(()=>e.removeAttribute("pathLength"),()=>{})}
+for(const n of nodes){const delay=at.get(n.dataset.id);n.animate([{opacity:0},{opacity:1}],{delay,duration:350,fill:"backwards"});
+const card=n.querySelector(".card,:scope>circle");if(card)card.animate([{stroke:hi,strokeWidth:"7px"},{stroke:hi,strokeWidth:"7px",offset:.5},{}],{delay,duration:1100,fill:"backwards"})}
+for(const t of g.querySelectorAll(".gen"))t.animate([{opacity:0},{opacity:1}],{delay:+t.dataset.c*STEP,duration:400,fill:"backwards"})}
+const autoplay=()=>{if(!matchMedia("(prefers-reduced-motion: reduce)").matches)play()};
+function chips(){const box=$("gens");box.textContent="";const ds=[...new Set(people.map(p=>p.depth))].sort((a,b)=>a-b);
+for(const d of ds){const c=document.createElement("button");c.textContent=d+1;c.setAttribute("aria-label","Generation "+(d+1));c.setAttribute("aria-pressed",!off.has(d));
+c.title=people.filter(p=>p.depth==d).length+" people";c.onclick=()=>{off.has(d)?off.delete(d):off.add(d);redo()};box.appendChild(c)}
+const n=people.filter(p=>!off.has(p.depth)).length;if(!people.length){$("showing").textContent="";return}$("showing").textContent=off.size?n?"Showing "+n+" of "+people.length:"No generation selected":""}
+function redo(){chips();draw();home()}
+$("gall").onclick=()=>{off.clear();redo()};
+$("gnone").onclick=()=>{people.forEach(p=>off.add(p.depth));redo()};
+function refresh(){off.clear();showFocus();$("count").textContent=people.length?people.length+" entries · "+(Math.max(...people.map(p=>p.depth))+1)+" generations":"No family loaded yet";
+$("names").textContent="";for(const p of people){const o=document.createElement("option");o.value=p.name;$("names").appendChild(o)}chips();draw();home();autoplay();$("info").textContent="Tap a person to see their line back to the root."}
+const P=new Map();let moved=0;
+svg.addEventListener("pointerdown",e=>{P.set(e.pointerId,[e.clientX,e.clientY]);if(P.size==1)moved=0});
+addEventListener("pointermove",e=>{const o=P.get(e.pointerId);if(!o)return;const n=[e.clientX,e.clientY],other=[...P].find(([i])=>i!=e.pointerId);
+if(other){const q=other[1],r=svg.getBoundingClientRect();zoom(Math.hypot(n[0]-q[0],n[1]-q[1])/(Math.hypot(o[0]-q[0],o[1]-q[1])||1),(n[0]+q[0])/2-r.left,(n[1]+q[1])/2-r.top);moved=9}
+else{T.x+=n[0]-o[0];T.y+=n[1]-o[1];moved+=Math.abs(n[0]-o[0])+Math.abs(n[1]-o[1]);apply()}P.set(e.pointerId,n)});
+for(const t of["pointerup","pointercancel"])addEventListener(t,e=>P.delete(e.pointerId));
+svg.addEventListener("click",e=>{const n=e.target.closest(".n");if(!n||moved>=6)return;const p=by.get(n.dataset.id);
+if(e.target.closest(".fold")){const x=p.x,y=p.y;p.shut=!p.shut;draw();T.x+=(x-p.x)*T.k;T.y+=(y-p.y)*T.k;apply()}else if(view=="circle"){select(p)}
+else{const same=fcs===p;setFocus(same?null:p);if(!same)p.shut=false;select(p);showFocus();whole=false;home()}});
+$("unfocus").onclick=()=>{setFocus(null);showFocus();whole=false;draw();home()};
+svg.addEventListener("keydown",e=>{const n=e.target.closest(".n");if(n&&e.key=="Enter")select(by.get(n.dataset.id))});
+svg.addEventListener("wheel",e=>{e.preventDefault();if(view=="tree"&&!e.ctrlKey&&!e.metaKey){T.x-=e.shiftKey?e.deltaY:e.deltaX;T.y-=e.shiftKey?0:e.deltaY;apply();return}const r=svg.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+$("q").addEventListener("change",()=>{const v=$("q").value.trim().toLowerCase();if(!v)return;const p=people.find(p=>p.name.toLowerCase()==v)||people.find(p=>p.name.toLowerCase().includes(v));if(p)select(p,true);else $("info").textContent="No one by that name."});
+for(const[id,v]of[["vt","tree"],["vc","circle"]])$(id).onclick=()=>{view=v;setFocus(null);showFocus();$("vt").setAttribute("aria-pressed",v=="tree");$("vc").setAttribute("aria-pressed",v=="circle");draw();home()};
+$("fit").onclick=()=>{setFocus(null);showFocus();people.forEach(p=>p.shut=false);$("look").hidden=$("genbar").hidden=true;$("opts").textContent="Show options";off.clear();whole=true;redo()};
+$("size").oninput=()=>zoom($("size").value/100/T.k,16,14);
+$("play").onclick=()=>{setFocus(null);showFocus();people.forEach(p=>p.shut=false);off.clear();whole=true;redo();play()};
+$("read").onclick=()=>{whole=false;home()};
+const across=v=>{T.x=16-v-bounds().x*T.k;apply()};
+$("hs").oninput=()=>across(+$("hs").value);
+for(const [id,d] of [["hl",-1],["hr",1]])$(id).onclick=()=>across(Math.max(0,Math.min(+$("hs").max,+$("hs").value+d*200*T.k)));
+$("opts").onclick=()=>{const h=!$("look").hidden;$("look").hidden=$("genbar").hidden=h;$("opts").textContent=h?"Show options":"Hide options";home()};
+const SKINS=[["","Auto",""],["light","Light","#ffffff"],["parchment","Parchment","#e8d5a8"],["sky","Sky","#8bc4f5"],["garden","Garden","#8fc47a"],["rose","Rose","#f0a9ba"],["dark","Dark","#162022"],["midnight","Midnight","#2a3a80"],["maroon","Maroon gold","#7a2633"]];
+const BACKS=[["","Plain"],["dots","Dots"],["grid","Grid"],["night","Night sky"],["sunrise","Sunrise"],["forest","Forest"]];
+const NEEDS={night:"midnight",sunrise:"light",forest:"dark"},root=document.documentElement;
+let look={skin:"",back:""};
+function paint(){for(const k of ["skin","back"]){if(look[k])root.dataset[k]=look[k];else delete root.dataset[k]}
+for(const b of document.querySelectorAll("#look button"))b.setAttribute("aria-pressed",b.dataset.v===look[b.dataset.k]);
+try{localStorage.setItem("family-look",JSON.stringify(look))}catch{}}
+for(const [k,box,list] of [["skin","skins",SKINS],["back","bgs",BACKS]])for(const [v,label,dot] of list){const b=document.createElement("button");b.dataset.k=k;b.dataset.v=v;
+if(dot){const i=document.createElement("i");i.style.background=dot;b.appendChild(i)}b.append(label);
+b.onclick=()=>{look[k]=v;if(k=="back"&&NEEDS[v])look.skin=NEEDS[v];else if(k=="skin"&&NEEDS[look.back]&&NEEDS[look.back]!==v)look.back="";paint()};$(box).appendChild(b)}
+try{Object.assign(look,JSON.parse(localStorage.getItem("family-look")||"{}"))}catch{}
+paint();
+const KEY="family-tree-csv",EMBED=window.parent!==window;
+if(EMBED)document.body.classList.add("embed");
+let lastSig="";
+let silent=false;
+const notify=p=>{if(EMBED&&!silent)window.parent.postMessage({type:"parivaar-select",memberId:p.id,name:p.name,view},"*")};
+// nested format: [{id, name, spouse, children:[...]}]
+function fromRoots(roots){const out=[];let n=0;const walk=(u,parent)=>{const id=String(u.id??"auto-"+(++n));out.push({id,name:String(u.name||"Name not known"),parent,spouse:u.spouse?String(u.spouse):"",photo:u.photo?String(u.photo):""});(u.children||[]).forEach(c=>walk(c,id))};(roots||[]).forEach(r=>walk(r,""));return out}
+function setData(data){build(typeof data=="string"?(data.trim()?parseCSV(data):[]):fromRoots(data));refresh()}
+window.FamilyTree={setData,setTitle:t=>{$("title").textContent=t}};
+$("use").onclick=()=>{$("err").textContent="";try{const t=$("csv").value;setData(t);try{localStorage.setItem(KEY,t)}catch{}$("load").open=false;home()}catch(e){$("err").textContent=String(e)}};
+$("file").onchange=e=>{const f=e.target.files[0];if(f)f.text().then(t=>{$("csv").value=t;$("use").click()});e.target.value=""};
+$("reset").onclick=()=>{try{localStorage.removeItem(KEY)}catch{}$("csv").value="";$("err").textContent="";setData([])};
+addEventListener("message",e=>{const d=e.data;if(!d||!EMBED||e.source!==window.parent)return;
+if(d.type=="parivaar-bootstrap"){const sig=JSON.stringify(d.roots||[]);if(sig===lastSig)return;lastSig=sig;try{setData(d.roots||[]);$("load").hidden=true}catch(x){$("info").textContent=String(x)}}
+if(d.type=="parivaar-focus"){const p=by.get(String(d.memberId));if(p){silent=true;select(p,true);silent=false}}
+if(d.type=="parivaar-clear"){sel=null;setFocus(null);showFocus();draw();apply()}
+if(d.type=="parivaar-export"){exportPNG(d.title||"Family tree").then(url=>window.parent.postMessage({type:"parivaar-export-result",reqId:d.reqId,dataUrl:url},"*"),err=>window.parent.postMessage({type:"parivaar-export-result",reqId:d.reqId,error:String(err&&err.message||err)},"*"))}});
+// export the whole tree as a PNG (independent of current zoom / scroll / animation)
+async function exportPNG(title){
+if(!people.length)throw new Error("Nothing to export");
+g.getAnimations({subtree:true}).forEach(a=>a.cancel());
+const prev={...T};T={x:1e6,y:1e6,k:1};apply();
+let url;try{
+const hid=[...g.querySelectorAll(".band,path.rule")];hid.forEach(e=>e.style.display="none");
+const bb=g.getBBox(),clone=g.cloneNode(true),src=[g,...g.querySelectorAll("*")],dst=[clone,...clone.querySelectorAll("*")];
+const props=["fill","stroke","stroke-width","stroke-dasharray","font-size","font-weight","font-family","paint-order","stroke-linejoin","text-anchor"];
+src.forEach((s,i)=>{const cs=getComputedStyle(s);props.forEach(p=>dst[i].style.setProperty(p,cs.getPropertyValue(p)))});
+src.forEach((s,i)=>{if(s.style.display=="none")dst[i].remove()});
+hid.forEach(e=>e.style.display="");
+clone.removeAttribute("transform");
+// embed profile photos so they survive inside the exported image (drop any that cannot be read)
+await Promise.all([...clone.querySelectorAll("image")].map(async im=>{try{const r=await fetch(im.getAttribute("href")),b=await r.blob();im.setAttribute("href",await new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(f.result);f.onerror=no;f.readAsDataURL(b)}))}catch{im.remove()}}));
+const bg=getComputedStyle(document.body).backgroundColor,fg=getComputedStyle(document.body).color,pad=24,top=48;
+const w=Math.ceil(bb.width+pad*2),h=Math.ceil(bb.height+pad*2+top);
+const xml=new XMLSerializer().serializeToString(clone);
+const svgText=`<svg xmlns="${NS}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${bg}"/><text x="${pad}" y="32" font-size="22" font-weight="700" font-family="Georgia,serif" fill="${fg}" stroke="none">${String(title).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</text><g transform="translate(${pad-bb.x} ${pad+top-bb.y})">${xml}</g></svg>`;
+const img=new Image();img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svgText);await img.decode();
+const sc=Math.min(2,8000/w,8000/h),cv=document.createElement("canvas");cv.width=Math.max(1,Math.round(w*sc));cv.height=Math.max(1,Math.round(h*sc));
+const ctx=cv.getContext("2d");ctx.fillStyle=bg;ctx.fillRect(0,0,cv.width,cv.height);ctx.drawImage(img,0,0,cv.width,cv.height);
+url=cv.toDataURL("image/png")}finally{T=prev;apply()}
+return url}
+$("look").hidden=$("genbar").hidden=true;$("opts").textContent="Show options";
+build([]);refresh();
+if(EMBED){$("load").hidden=true;window.parent.postMessage({type:"parivaar-ready"},"*")}
+else{try{const t=localStorage.getItem(KEY);if(t){setData(t);$("csv").value=t}}catch{}if(!people.length){$("load").open=true;$("info").textContent="Add your family list below to draw the tree."}}
+$("load").addEventListener("toggle",home);addEventListener("resize",home);
+</script>
+</body>
+</html>

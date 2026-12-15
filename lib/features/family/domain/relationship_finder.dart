@@ -1,6 +1,7 @@
 import '../data/models/family_models.dart';
 import 'ego_tree.dart' show MemberMap;
 import 'family_graph_layout.dart';
+import 'kinship.dart';
 
 /// Hindi (Devanagari) only — no Hinglish/romanized forms.
 const _hindi = <String, String>{
@@ -63,8 +64,7 @@ String englishRelationLabel(String? label) {
   return raw.replaceAll(RegExp(r'\s*\([^)]*\)\s*$'), '').trim();
 }
 
-String? hindiForRelation(String? label) =>
-    _hindi[_normalizeLabel(label)];
+String? hindiForRelation(String? label) => _hindi[_normalizeLabel(label)];
 
 ({String title, String hindi}) formatRelationTitle(String? label) {
   final base = englishRelationLabel(label);
@@ -73,23 +73,23 @@ String? hindiForRelation(String? label) =>
 }
 
 MemberMap _memberToMap(FamilyMember m) => {
-      'id': m.id,
-      'userId': m.userId,
-      'user_id': m.userId,
-      'name': m.name,
-      'relationship': m.relationship,
-      'status': m.status,
-      'email': m.email,
-      'phone': m.phone,
-      'avatar': m.avatar,
-      'gender': m.gender,
-      'location': m.location,
-      'isAdmin': m.isAdmin,
-      'isOwner': m.isOwner,
-      'isAlive': m.isAlive,
-      'profileInfo': m.profileInfo,
-      'profile_info': m.profileInfo,
-    };
+  'id': m.id,
+  'userId': m.userId,
+  'user_id': m.userId,
+  'name': m.name,
+  'relationship': m.relationship,
+  'status': m.status,
+  'email': m.email,
+  'phone': m.phone,
+  'avatar': m.avatar,
+  'gender': m.gender,
+  'location': m.location,
+  'isAdmin': m.isAdmin,
+  'isOwner': m.isOwner,
+  'isAlive': m.isAlive,
+  'profileInfo': m.profileInfo,
+  'profile_info': m.profileInfo,
+};
 
 Map<String, String> rolesRelativeToFocus(
   List<FamilyMember> members,
@@ -100,45 +100,24 @@ Map<String, String> rolesRelativeToFocus(
   final layout = buildFamilyLayout(maps, relationships, focusId, focusId);
   return {
     for (final node in layout.nodes)
-      node['id'].toString():
-          (node['treeRole']?.toString().trim().isNotEmpty == true)
-              ? node['treeRole'].toString()
-              : 'Relative',
+      node['id']
+          .toString(): (node['treeRole']?.toString().trim().isNotEmpty == true)
+          ? node['treeRole'].toString()
+          : 'Relative',
   };
 }
 
-Map<String, Set<String>> _buildAdjacency(
-  List<FamilyMember> members,
+/// `kinOf()` from the layout, plus brother/sister edges that have no shared
+/// parent yet (web `kinLookup`).
+KinLookup _kinLookup(
+  List<MemberMap> maps,
   List<Map<String, dynamic>> relationships,
-  String focusId,
 ) {
-  final maps = members.map(_memberToMap).toList();
-  final layout = buildFamilyLayout(maps, relationships, focusId, focusId);
-  final adj = <String, Set<String>>{};
-
-  void link(String a, String b) {
-    if (a.isEmpty || b.isEmpty || a == b) return;
-    adj.putIfAbsent(a, () => <String>{}).add(b);
-    adj.putIfAbsent(b, () => <String>{}).add(a);
-  }
-
-  for (final m in members) {
-    final id = m.id;
-    if (id.isEmpty) continue;
-    adj.putIfAbsent(id, () => <String>{});
-    final kin = layout.kinOf(id);
-    for (final group in [
-      kin['parents'] ?? const <MemberMap>[],
-      kin['children'] ?? const <MemberMap>[],
-      kin['spouses'] ?? const <MemberMap>[],
-      kin['siblings'] ?? const <MemberMap>[],
-    ]) {
-      for (final person in group) {
-        link(id, person['id'].toString());
-      }
-    }
-  }
-
+  final layout = buildFamilyLayout(maps, relationships);
+  final byId = <String, MemberMap>{
+    for (final m in maps) (m['id'] ?? '').toString(): m,
+  };
+  final extra = <String, List<MemberMap>>{};
   for (final edge in relationships) {
     final type = (edge['type'] ?? edge['relationship_type'] ?? '')
         .toString()
@@ -147,47 +126,25 @@ Map<String, Set<String>> _buildAdjacency(
         .replaceAll(RegExp(r"['’]"), '')
         .replaceAll(RegExp(r'[\s-]+'), '_');
     if (type != 'brother' && type != 'sister') continue;
-    link(
-      (edge['source'] ?? '').toString(),
-      (edge['target'] ?? '').toString(),
-    );
-  }
-
-  return adj;
-}
-
-List<String>? _shortestPath(
-  Map<String, Set<String>> adj,
-  String fromId,
-  String toId,
-) {
-  final start = fromId;
-  final goal = toId;
-  if (start.isEmpty || goal.isEmpty) return null;
-  if (start == goal) return [start];
-  if (!adj.containsKey(start) || !adj.containsKey(goal)) return null;
-
-  final queue = <String>[start];
-  final prev = <String, String?>{start: null};
-
-  while (queue.isNotEmpty) {
-    final current = queue.removeAt(0);
-    if (current == goal) break;
-    for (final next in adj[current] ?? const <String>{}) {
-      if (prev.containsKey(next)) continue;
-      prev[next] = current;
-      queue.add(next);
+    final a = (edge['source'] ?? '').toString();
+    final b = (edge['target'] ?? '').toString();
+    for (final (x, y) in [(a, b), (b, a)]) {
+      final other = byId[y];
+      if (other == null) continue;
+      extra.putIfAbsent(x, () => <MemberMap>[]).add(other);
     }
   }
-
-  if (!prev.containsKey(goal)) return null;
-  final path = <String>[];
-  String? cursor = goal;
-  while (cursor != null) {
-    path.add(cursor);
-    cursor = prev[cursor];
-  }
-  return path.reversed.toList();
+  final cache = <String, Map<String, List<MemberMap>>>{};
+  return (id) => cache.putIfAbsent(id, () {
+    final kin = layout.kinOf(id);
+    return {
+      ...kin,
+      'siblings': [
+        ...(kin['siblings'] ?? const <MemberMap>[]),
+        ...(extra[id] ?? const <MemberMap>[]),
+      ],
+    };
+  });
 }
 
 class RelationshipFindResult {
@@ -196,12 +153,16 @@ class RelationshipFindResult {
     this.reason,
     this.label,
     this.title,
+    this.english,
     this.hindi,
     this.from,
     this.to,
     this.path = const [],
     this.via = const [],
     this.degrees,
+    this.chain = '',
+    this.chainHindi = '',
+    this.chainParts = const [],
     this.connected = false,
   });
 
@@ -209,12 +170,18 @@ class RelationshipFindResult {
   final String? reason;
   final String? label;
   final String? title;
+  final String? english;
   final String? hindi;
   final FamilyMember? from;
   final FamilyMember? to;
   final List<FamilyMember> path;
   final List<FamilyMember> via;
   final int? degrees;
+
+  /// "Father's brother's son" / Hindi equivalent, and each hop on its own.
+  final String chain;
+  final String chainHindi;
+  final List<KinshipPart> chainParts;
   final bool connected;
 }
 
@@ -251,30 +218,38 @@ RelationshipFindResult findRelationshipBetween(
     );
   }
 
-  final roles = rolesRelativeToFocus(members, relationships, from);
-  final label = roles[to] ?? 'Relative';
-  final titled = formatRelationTitle(label);
+  final maps = members.map(_memberToMap).toList();
+  final kin = describeKinship(maps, _kinLookup(maps, relationships), from, to);
 
-  final adj = _buildAdjacency(members, relationships, from);
-  final pathIds = _shortestPath(adj, from, to);
-  final path = (pathIds ?? const <String>[])
-      .map((id) => byId[id])
-      .whereType<FamilyMember>()
-      .toList();
-  final via = path.length > 2 ? path.sublist(1, path.length - 1) : const <FamilyMember>[];
-  final degrees =
-      pathIds == null ? null : (pathIds.length - 1).clamp(0, 1000);
+  // fall back to the layout's own label only when no path joins the two
+  final label =
+      kin?.english ??
+      rolesRelativeToFocus(members, relationships, from)[to] ??
+      'Relative';
+  final english = englishRelationLabel(label);
+  final hindi = kin != null ? kin.hindi : formatRelationTitle(label).hindi;
+
+  final pathIds = kin?.pathIds ?? const <String>[];
+  final path = pathIds.map((id) => byId[id]).whereType<FamilyMember>().toList();
+  final via = path.length > 2
+      ? path.sublist(1, path.length - 1)
+      : const <FamilyMember>[];
+  final degrees = kin != null ? pathIds.length - 1 : null;
 
   return RelationshipFindResult(
     ok: true,
-    label: englishRelationLabel(label),
-    title: titled.title,
-    hindi: titled.hindi,
+    label: english,
+    title: english,
+    english: english,
+    hindi: hindi,
     from: byId[from],
     to: byId[to],
     path: path,
     via: via,
     degrees: degrees,
-    connected: pathIds != null && pathIds.length >= 2,
+    chain: kin?.chain ?? '',
+    chainHindi: kin?.chainHindi ?? '',
+    chainParts: kin?.chainParts ?? const [],
+    connected: kin != null,
   );
 }

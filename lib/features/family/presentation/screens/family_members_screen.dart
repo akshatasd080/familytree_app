@@ -12,6 +12,7 @@ import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../../domain/member_status_copy.dart';
 import '../providers/family_providers.dart';
+import '../widgets/avatar_preview_dialog.dart';
 import '../widgets/member_preview_sheet.dart';
 
 class FamilyMembersScreen extends StatefulWidget {
@@ -665,28 +666,33 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
                                     children: [
                                       Row(
                                         children: [
-                                          CircleAvatar(
-                                            radius: 22,
-                                            backgroundColor: AppTheme.forest
-                                                .withValues(alpha: 0.12),
-                                            backgroundImage: photo != null
-                                                ? NetworkImage(photo)
-                                                : null,
-                                            child: photo == null
-                                                ? Text(
-                                                    ((r['name'] ?? '?')
-                                                            .toString()
-                                                            .isNotEmpty
-                                                        ? (r['name']
-                                                                .toString()[0])
-                                                            .toUpperCase()
-                                                        : '?'),
-                                                    style: AppTheme.body(
-                                                      weight: FontWeight.w800,
-                                                      color: AppTheme.forest,
-                                                    ),
-                                                  )
-                                                : null,
+                                          AvatarPreviewTap(
+                                            src: photo,
+                                            name: (r['name'] ?? '').toString(),
+                                            child: CircleAvatar(
+                                              radius: 22,
+                                              backgroundColor: AppTheme.forest
+                                                  .withValues(alpha: 0.12),
+                                              backgroundImage: photo != null
+                                                  ? NetworkImage(photo)
+                                                  : null,
+                                              child: photo == null
+                                                  ? Text(
+                                                      ((r['name'] ?? '?')
+                                                              .toString()
+                                                              .isNotEmpty
+                                                          ? (r['name']
+                                                                  .toString()[0])
+                                                              .toUpperCase()
+                                                          : '?'),
+                                                      style: AppTheme.body(
+                                                        weight:
+                                                            FontWeight.w800,
+                                                        color: AppTheme.forest,
+                                                      ),
+                                                    )
+                                                  : null,
+                                            ),
                                           ),
                                           const SizedBox(width: 12),
                                           Expanded(
@@ -886,24 +892,28 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
                                   onTap: () => _openMember(m),
                                   child: Row(
                                     children: [
-                                      CircleAvatar(
-                                        radius: 22,
-                                        backgroundColor: AppTheme.forest
-                                            .withValues(alpha: 0.12),
-                                        backgroundImage: avatar != null
-                                            ? NetworkImage(avatar)
-                                            : null,
-                                        child: avatar == null
-                                            ? Text(
-                                                m.name.isNotEmpty
-                                                    ? m.name[0].toUpperCase()
-                                                    : '?',
-                                                style: AppTheme.body(
-                                                  weight: FontWeight.w800,
-                                                  color: AppTheme.forest,
-                                                ),
-                                              )
-                                            : null,
+                                      AvatarPreviewTap(
+                                        src: avatar,
+                                        name: m.name,
+                                        child: CircleAvatar(
+                                          radius: 22,
+                                          backgroundColor: AppTheme.forest
+                                              .withValues(alpha: 0.12),
+                                          backgroundImage: avatar != null
+                                              ? NetworkImage(avatar)
+                                              : null,
+                                          child: avatar == null
+                                              ? Text(
+                                                  m.name.isNotEmpty
+                                                      ? m.name[0].toUpperCase()
+                                                      : '?',
+                                                  style: AppTheme.body(
+                                                    weight: FontWeight.w800,
+                                                    color: AppTheme.forest,
+                                                  ),
+                                                )
+                                              : null,
+                                        ),
                                       ),
                                       const SizedBox(width: 12),
                                       Expanded(

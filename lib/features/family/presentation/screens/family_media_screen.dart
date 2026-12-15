@@ -20,6 +20,7 @@ import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../../domain/media_comments.dart';
 import '../providers/family_providers.dart';
+import '../widgets/avatar_preview_dialog.dart';
 
 class FamilyMediaScreen extends StatefulWidget {
   const FamilyMediaScreen({super.key});
@@ -248,23 +249,27 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
               children: [
                 Row(
                   children: [
-                    CircleAvatar(
-                      radius: 36,
-                      backgroundColor:
-                          AppTheme.forest.withValues(alpha: 0.12),
-                      backgroundImage:
-                          avatar != null ? NetworkImage(avatar) : null,
-                      child: avatar == null
-                          ? Text(
-                              displayName.isNotEmpty
-                                  ? displayName[0].toUpperCase()
-                                  : '?',
-                              style: AppTheme.display(
-                                size: 28,
-                                color: AppTheme.forest,
-                              ),
-                            )
-                          : null,
+                    AvatarPreviewTap(
+                      src: avatar,
+                      name: displayName,
+                      child: CircleAvatar(
+                        radius: 36,
+                        backgroundColor:
+                            AppTheme.forest.withValues(alpha: 0.12),
+                        backgroundImage:
+                            avatar != null ? NetworkImage(avatar) : null,
+                        child: avatar == null
+                            ? Text(
+                                displayName.isNotEmpty
+                                    ? displayName[0].toUpperCase()
+                                    : '?',
+                                style: AppTheme.display(
+                                  size: 28,
+                                  color: AppTheme.forest,
+                                ),
+                              )
+                            : null,
+                      ),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -444,7 +449,14 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            onTap: () => _openCommentAuthorProfile(c),
+            onTap: () {
+              final photo = _authorAvatarUrl(c);
+              if (photo != null && photo.isNotEmpty) {
+                showAvatarPreview(context, src: photo, name: name);
+              } else {
+                _openCommentAuthorProfile(c);
+              }
+            },
             borderRadius: BorderRadius.circular(99),
             child: CircleAvatar(
               radius: isReply ? 12 : 14,
@@ -1470,12 +1482,19 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
                 child: Row(
                   children: [
                     InkWell(
-                      onTap: () => _openUserProfile(
-                        member: _memberForUserId(_authorUserId(item)),
-                        userId: _authorUserId(item),
-                        name: author,
-                        avatarUrl: _authorAvatarUrl(item),
-                      ),
+                      onTap: () {
+                        final photo = _authorAvatarUrl(item);
+                        if (photo != null && photo.isNotEmpty) {
+                          showAvatarPreview(context, src: photo, name: author);
+                          return;
+                        }
+                        _openUserProfile(
+                          member: _memberForUserId(_authorUserId(item)),
+                          userId: _authorUserId(item),
+                          name: author,
+                          avatarUrl: _authorAvatarUrl(item),
+                        );
+                      },
                       borderRadius: BorderRadius.circular(99),
                       child: Container(
                         padding: const EdgeInsets.all(2),
