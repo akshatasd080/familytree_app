@@ -17,6 +17,8 @@ class FtBrandedPage extends StatelessWidget {
     this.floatingActionButton,
     this.scenicBackground = true,
     this.backgroundColor,
+    this.titleSize = 20,
+    this.subtitleSize = 11,
   });
 
   final String title;
@@ -26,6 +28,8 @@ class FtBrandedPage extends StatelessWidget {
   final Widget? floatingActionButton;
   final bool scenicBackground;
   final Color? backgroundColor;
+  final double titleSize;
+  final double subtitleSize;
 
   @override
   Widget build(BuildContext context) {
@@ -78,17 +82,17 @@ class FtBrandedPage extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTheme.display(
-                                size: 20,
+                                size: titleSize,
                                 color: AppTheme.forestDark,
                               ),
                             ),
                             if ((subtitle ?? '').trim().isNotEmpty)
                               Text(
                                 subtitle!,
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: AppTheme.body(
-                                  size: 11,
+                                  size: subtitleSize,
                                   color: AppTheme.muted,
                                   weight: FontWeight.w600,
                                 ),

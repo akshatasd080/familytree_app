@@ -273,9 +273,12 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
 
     return FtBrandedPage(
       title: 'Relationship Finder',
-      subtitle: 'See how any two people in your family are related, in English and Hindi.',
+      subtitle:
+          'See how any two people in your family are related, in English and Hindi.',
       scenicBackground: false,
       backgroundColor: _P.page,
+      titleSize: 24,
+      subtitleSize: 13,
       actions: [
         IconButton(
           tooltip: 'Refresh',
@@ -388,11 +391,11 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
     }
     return Text.rich(
       TextSpan(
-        style: TextStyle(fontSize: 12, color: _P.muted),
+        style: TextStyle(fontSize: 14, color: _P.muted),
         children: [
           TextSpan(
             text: familyName,
-            style: TextStyle(fontWeight: FontWeight.w500, color: _P.text),
+            style: TextStyle(fontWeight: FontWeight.w600, color: _P.text),
           ),
           if (_members.isNotEmpty)
             TextSpan(
@@ -407,27 +410,27 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
   Widget _buildPickerCard() {
     final canFind = _personA != null && _personB != null && !_finding;
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: _cardDecoration(),
       child: _members.isEmpty
           ? Padding(
               padding: const EdgeInsets.symmetric(vertical: 24),
               child: Column(
                 children: [
-                  Icon(Icons.groups_outlined, size: 26, color: _P.faint),
+                  Icon(Icons.groups_outlined, size: 32, color: _P.faint),
                   const SizedBox(height: 8),
                   Text(
                     'No members yet',
                     style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
                       color: _P.text,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     'Add people on Tree or Members first.',
-                    style: TextStyle(fontSize: 12, color: _P.faint),
+                    style: TextStyle(fontSize: 13, color: _P.faint),
                   ),
                 ],
               ),
@@ -445,7 +448,7 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
                     _result = null;
                   }),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Center(
                   child: Material(
                     color: _P.card,
@@ -456,10 +459,10 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
                           ? null
                           : _swap,
                       child: Padding(
-                        padding: const EdgeInsets.all(8),
+                        padding: const EdgeInsets.all(10),
                         child: Icon(
                           Icons.swap_vert_rounded,
-                          size: 16,
+                          size: 20,
                           color: (_personA == null && _personB == null)
                               ? _P.faint.withValues(alpha: 0.5)
                               : _P.muted,
@@ -468,7 +471,7 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 _PersonPicker(
                   label: 'To',
                   value: _personB,
@@ -479,9 +482,9 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
                     _result = null;
                   }),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
                 SizedBox(
-                  height: 40,
+                  height: 48,
                   child: FilledButton(
                     onPressed: canFind ? () => _run(_personA, _personB) : null,
                     style: FilledButton.styleFrom(
@@ -494,7 +497,7 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
                         alpha: 0.9,
                       ),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(10),
                       ),
                     ),
                     child: _finding
@@ -502,8 +505,8 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               SizedBox(
-                                width: 14,
-                                height: 14,
+                                width: 16,
+                                height: 16,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
                                   color: Colors.white,
@@ -513,8 +516,8 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
                               Text(
                                 'Finding…',
                                 style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ],
@@ -522,8 +525,8 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
                         : const Text(
                             'Find Relationship',
                             style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                   ),
@@ -938,9 +941,9 @@ class _FieldLabel extends StatelessWidget {
       child: Text(
         text.toUpperCase(),
         style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 1.4,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.2,
           color: _P.muted,
         ),
       ),
@@ -1006,15 +1009,15 @@ class _EmptyResult extends StatelessWidget {
             Text(
               'Your result appears here',
               style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
                 color: _P.text,
               ),
             ),
-            const SizedBox(height: 2),
+            const SizedBox(height: 4),
             Text(
               'Choose two people and tap Find Relationship.',
-              style: TextStyle(fontSize: 12, color: _P.faint),
+              style: TextStyle(fontSize: 14, color: _P.faint),
             ),
           ],
         ),
@@ -1157,49 +1160,49 @@ class _PersonPicker extends StatelessWidget {
             if (picked != null) onChanged(picked);
           },
           child: Container(
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            height: 52,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(color: _P.border),
               color: _P.card,
             ),
             child: Row(
               children: [
                 if (selected != null)
-                  _Face(member: selected, size: 28)
+                  _Face(member: selected, size: 36)
                 else
                   Container(
-                    width: 28,
-                    height: 28,
+                    width: 36,
+                    height: 36,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: _P.soft,
                     ),
                     child: Icon(
                       Icons.groups_outlined,
-                      size: 14,
+                      size: 18,
                       color: _P.faint,
                     ),
                   ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     selected?.name ?? 'Choose someone…',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: 15,
                       fontWeight: selected == null
                           ? FontWeight.w400
-                          : FontWeight.w500,
+                          : FontWeight.w600,
                       color: selected == null ? _P.faint : _P.text,
                     ),
                   ),
                 ),
                 Icon(
                   Icons.keyboard_arrow_down_rounded,
-                  size: 16,
+                  size: 22,
                   color: _P.faint,
                 ),
               ],
