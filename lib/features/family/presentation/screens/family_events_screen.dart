@@ -77,35 +77,47 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
   String _kind(Map<String, dynamic> e) =>
       (e['kind'] ?? e['type'] ?? 'event').toString().toLowerCase();
 
+  bool _repeatsYearly(Map<String, dynamic> e) {
+    final kind = _kind(e);
+    return e['repeatsYearly'] == true ||
+        e['repeats_yearly'] == true ||
+        kind == 'birthday' ||
+        kind == 'anniversary';
+  }
+
+  /// Whether [e] falls on [day] in the calendar (yearly events ignore year).
+  bool _occursOn(Map<String, dynamic> e, DateTime day) {
+    final d = _eventDate(e);
+    if (d == null) return false;
+    if (_repeatsYearly(e)) {
+      return d.month == day.month && d.day == day.day;
+    }
+    return d.year == day.year && d.month == day.month && d.day == day.day;
+  }
+
+  bool _occursInMonth(Map<String, dynamic> e, DateTime month) {
+    final d = _eventDate(e);
+    if (d == null) return false;
+    if (_repeatsYearly(e)) return d.month == month.month;
+    return d.year == month.year && d.month == month.month;
+  }
+
+  int _kindCountInMonth(String kind) => _events
+      .where((e) => _kind(e) == kind && _occursInMonth(e, _month))
+      .length;
+
   List<Map<String, dynamic>> get _forSelected {
     final day = _selectedDay;
     if (day == null) return const [];
-    return _events.where((e) {
-      final d = _eventDate(e);
-      if (d == null) return false;
-      return d.month == day.month && d.day == day.day;
-    }).toList();
-  }
-
-  List<Map<String, dynamic>> get _upcoming {
-    final now = DateTime.now();
-    final ranked = [..._events]..sort((a, b) {
-        final da = _eventDate(a);
-        final db = _eventDate(b);
-        if (da == null && db == null) return 0;
-        if (da == null) return 1;
-        if (db == null) return -1;
-        final na = DateTime(now.year, da.month, da.day);
-        final nb = DateTime(now.year, db.month, db.day);
-        final aa = na.isBefore(DateTime(now.year, now.month, now.day))
-            ? DateTime(now.year + 1, da.month, da.day)
-            : na;
-        final bb = nb.isBefore(DateTime(now.year, now.month, now.day))
-            ? DateTime(now.year + 1, db.month, db.day)
-            : nb;
-        return aa.compareTo(bb);
+    final list = _events.where((e) => _occursOn(e, day)).toList()
+      ..sort((a, b) {
+        final ka = _kind(a);
+        final kb = _kind(b);
+        final cmp = ka.compareTo(kb);
+        if (cmp != 0) return cmp;
+        return (a['title'] ?? '').toString().compareTo((b['title'] ?? '').toString());
       });
-    return ranked.take(6).toList();
+    return list;
   }
 
   Future<void> _load() async {
@@ -543,6 +555,17 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                       IconButton(
                         onPressed: () => setState(() {
                           _month = DateTime(_month.year, _month.month - 1);
+                          _selectedDay = DateTime(
+                            _month.year,
+                            _month.month,
+                            (_selectedDay?.day ?? 1).clamp(
+                              1,
+                              DateUtils.getDaysInMonth(
+                                _month.year,
+                                _month.month,
+                              ),
+                            ),
+                          );
                         }),
                         icon: const Icon(Icons.chevron_left),
                       ),
@@ -556,6 +579,17 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                       IconButton(
                         onPressed: () => setState(() {
                           _month = DateTime(_month.year, _month.month + 1);
+                          _selectedDay = DateTime(
+                            _month.year,
+                            _month.month,
+                            (_selectedDay?.day ?? 1).clamp(
+                              1,
+                              DateUtils.getDaysInMonth(
+                                _month.year,
+                                _month.month,
+                              ),
+                            ),
+                          );
                         }),
                         icon: const Icon(Icons.chevron_right),
                       ),
@@ -577,7 +611,7 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                             radius: 6,
                           ),
                           label: Text(
-                            '${k[0].toUpperCase()}${k.substring(1)} · ${_events.where((e) => _kind(e) == k).length}',
+                            '${k[0].toUpperCase()}${k.substring(1)} · ${_kindCountInMonth(k)}',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w800,
@@ -640,12 +674,9 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                             final day = i - firstWeekday + 1;
                             final date =
                                 DateTime(_month.year, _month.month, day);
-                            final dayEvents = _events.where((e) {
-                              final d = _eventDate(e);
-                              return d != null &&
-                                  d.month == date.month &&
-                                  d.day == date.day;
-                            }).toList();
+                            final dayEvents = _events
+                                .where((e) => _occursOn(e, date))
+                                .toList();
                             final selected = _selectedDay != null &&
                                 _selectedDay!.year == date.year &&
                                 _selectedDay!.month == date.month &&
@@ -750,36 +781,6 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                             ? () => _openEditor(existing: e)
                             : null,
                       ),
-                    );
-                  }),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Coming up',
-                    style: AppTheme.body(weight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 8),
-                  ..._upcoming.map((e) {
-                    final d = _eventDate(e);
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        Icons.celebration_outlined,
-                        color: _kindColor(_kind(e)),
-                      ),
-                      title: Text(e['title']?.toString() ?? 'Event'),
-                      subtitle: Text(
-                        d == null ? '' : DateFormat.MMMd().format(d),
-                      ),
-                      trailing: _canWish(e)
-                          ? IconButton(
-                              tooltip: 'Send a wish',
-                              onPressed: () => _openWish(e),
-                              icon: const Icon(Icons.favorite_outline),
-                            )
-                          : null,
-                      onTap: _canManage(e)
-                          ? () => _openEditor(existing: e)
-                          : null,
                     );
                   }),
                   const SizedBox(height: 80),
