@@ -1234,6 +1234,168 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
     );
   }
 
+  String _sharePostBody(Map<String, dynamic> item) {
+    final author = _author(item);
+    final caption = (item['caption'] ?? '').toString().trim();
+    final image = _imageUrl(item);
+    final buf = StringBuffer('Shared a post by $author');
+    if (caption.isNotEmpty) {
+      buf.write(':\n$caption');
+    }
+    if (image != null && image.isNotEmpty) {
+      buf.write('\nTap to open: $image');
+    }
+    return buf.toString();
+  }
+
+  Future<void> _sharePostToChat(Map<String, dynamic> item) async {
+    final familyId = context.read<FamilySessionProvider>().familyId;
+    final myId = context.read<AuthProvider>().user?.id;
+    if (familyId == null) return;
+
+    // Show every family member (not only logged-in / "selected" ones).
+    final candidates = _members
+        .where((m) => myId == null || m.userId != myId)
+        .toList()
+      ..sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+
+    if (candidates.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No family members available to share with'),
+        ),
+      );
+      return;
+    }
+
+    final picked = await showModalBottomSheet<FamilyMember>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: AppTheme.shellBg,
+      builder: (ctx) {
+        final h = MediaQuery.sizeOf(ctx).height * 0.72;
+        return SafeArea(
+          child: SizedBox(
+            height: h,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Share to chat',
+                        style: AppTheme.display(size: 20),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'All family members · ${candidates.length}',
+                        style: AppTheme.body(
+                          size: 13,
+                          color: AppTheme.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                    itemCount: candidates.length,
+                    itemBuilder: (_, i) {
+                      final m = candidates[i];
+                      final canChat = m.hasLoginAccount;
+                      final avatar = mediaUrl(m.avatar);
+                      return ListTile(
+                        enabled: canChat,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        leading: CircleAvatar(
+                          backgroundColor:
+                              AppTheme.forest.withValues(alpha: 0.12),
+                          backgroundImage: avatar != null
+                              ? NetworkImage(avatar)
+                              : null,
+                          child: avatar == null
+                              ? Text(
+                                  m.name.isNotEmpty
+                                      ? m.name[0].toUpperCase()
+                                      : '?',
+                                  style: TextStyle(
+                                    color: AppTheme.forest,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                )
+                              : null,
+                        ),
+                        title: Text(
+                          m.name,
+                          style: AppTheme.body(
+                            weight: FontWeight.w700,
+                            color: canChat ? null : AppTheme.muted,
+                          ),
+                        ),
+                        subtitle: Text(
+                          canChat
+                              ? (m.relationship ?? 'Member')
+                              : 'No login yet — invite them to chat',
+                          style: AppTheme.body(
+                            size: 12,
+                            color: AppTheme.muted,
+                          ),
+                        ),
+                        onTap: canChat
+                            ? () => Navigator.pop(ctx, m)
+                            : () {
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      '${m.name} has no login account yet',
+                                    ),
+                                  ),
+                                );
+                              },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    final peerId = picked?.userId;
+    if (peerId == null || peerId.isEmpty || !mounted) return;
+
+    final body = _sharePostBody(item);
+    try {
+      await context.read<FamilyApiService>().sendFamilyChatMessage(
+            familyId,
+            peerId,
+            body,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Shared with ${picked!.name}')),
+      );
+      context.openChat(peerUserId: peerId);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e')),
+      );
+    }
+  }
+
   Future<void> _toggleLike(Map<String, dynamic> item) async {
     final familyId = context.read<FamilySessionProvider>().familyId;
     final id = (item['id'] ?? '').toString();
@@ -1651,7 +1813,8 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
                       ),
                     ),
                     IconButton(
-                      onPressed: () => context.openShell('/family/chat'),
+                      tooltip: 'Share to chat',
+                      onPressed: () => _sharePostToChat(item),
                       icon: Icon(
                         Icons.send_outlined,
                         color: AppTheme.ink,

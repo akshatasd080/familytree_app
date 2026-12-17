@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../app/theme.dart';
 import '../../../../core/utils/media_url.dart';
@@ -745,12 +746,15 @@ class FamilyChatPanelState extends State<FamilyChatPanel> {
                                   ? null
                                   : Border.all(color: AppTheme.borderSoft),
                             ),
-                            child: Text(
+                            child: _ChatLinkifiedText(
                               body,
                               style: AppTheme.body(
                                 size: 13,
                                 color: fromMe ? Colors.white : AppTheme.ink,
                               ),
+                              linkColor: fromMe
+                                  ? const Color(0xFFDCFCE7)
+                                  : AppTheme.forest,
                             ),
                           ),
                         );
@@ -966,6 +970,92 @@ class _FamilyChatDockState extends State<FamilyChatDock> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Renders chat text with tappable http(s) links.
+class _ChatLinkifiedText extends StatelessWidget {
+  const _ChatLinkifiedText(
+    this.text, {
+    required this.style,
+    required this.linkColor,
+  });
+
+  final String text;
+  final TextStyle style;
+  final Color linkColor;
+
+  static final _urlRe = RegExp(
+    r'(https?:\/\/[^\s]+)',
+    caseSensitive: false,
+  );
+
+  Future<void> _open(BuildContext context, String raw) async {
+    final cleaned = raw.replaceAll(RegExp(r'[.,;:!?)]+$'), '');
+    final uri = Uri.tryParse(cleaned);
+    if (uri == null ||
+        !(uri.scheme == 'http' || uri.scheme == 'https')) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Could not open link')),
+      );
+      return;
+    }
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok && context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Could not open link')),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Could not open link')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final matches = _urlRe.allMatches(text).toList();
+    if (matches.isEmpty) {
+      return Text(text, style: style);
+    }
+
+    final spans = <InlineSpan>[];
+    var start = 0;
+    for (final match in matches) {
+      if (match.start > start) {
+        spans.add(TextSpan(text: text.substring(start, match.start)));
+      }
+      final url = match.group(0)!;
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: GestureDetector(
+            onTap: () => _open(context, url),
+            child: Text(
+              url,
+              style: style.copyWith(
+                color: linkColor,
+                decoration: TextDecoration.underline,
+                decorationColor: linkColor,
+              ),
+            ),
+          ),
+        ),
+      );
+      start = match.end;
+    }
+    if (start < text.length) {
+      spans.add(TextSpan(text: text.substring(start)));
+    }
+
+    return Text.rich(
+      TextSpan(style: style, children: spans),
     );
   }
 }
