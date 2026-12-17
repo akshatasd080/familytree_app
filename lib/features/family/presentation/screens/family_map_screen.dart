@@ -54,6 +54,7 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
     with FamilyIdReloadMixin, TickerProviderStateMixin {
   final _mapController = MapController();
   final _search = TextEditingController();
+  final _pageScroll = ScrollController();
   final _geocoder = GeocodeService();
 
   List<FamilyMember> _members = const [];
@@ -82,6 +83,7 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
     stopWatchingFamilyId();
     _flyAnim?.dispose();
     _search.dispose();
+    _pageScroll.dispose();
     _mapController.dispose();
     super.dispose();
   }
@@ -308,7 +310,25 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
     }
   }
 
-  Future<void> _focusPin(_MapPin pin) async {
+  Future<void> _revealMapThen(Future<void> Function() action) async {
+    if (_pageScroll.hasClients && _pageScroll.offset > 8) {
+      await _pageScroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    await action();
+  }
+
+  Future<void> _focusPin(_MapPin pin, {bool revealMap = true}) async {
+    if (revealMap) {
+      await _revealMapThen(() async {
+        setState(() => _activeId = pin.member.id);
+        await _flyTo(pin.point, 12);
+      });
+      return;
+    }
     setState(() => _activeId = pin.member.id);
     await _flyTo(pin.point, 12);
   }
@@ -413,138 +433,146 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
                     ),
                   ),
                 Expanded(
-                  child: ResponsiveSplit(
-                    primary: Stack(
-                      children: [
-                      FlutterMap(
-                        mapController: _mapController,
-                        options: MapOptions(
-                          initialCenter: _pins.isNotEmpty
-                              ? _pins.first.point
-                              : _india,
-                          initialZoom: _pins.isNotEmpty ? 5 : 4.5,
-                          onMapReady: _onMapReady,
-                          interactionOptions: const InteractionOptions(
-                            flags: InteractiveFlag.all &
-                                ~InteractiveFlag.rotate,
-                          ),
-                        ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final wide =
+                          constraints.maxWidth >= Breakpoints.tablet;
+                      final mapStack = Stack(
                         children: [
-                          TileLayer(
-                            urlTemplate:
-                                'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                            userAgentPackageName:
-                                'com.imt.familytree_app',
+                          FlutterMap(
+                            mapController: _mapController,
+                            options: MapOptions(
+                              initialCenter: _pins.isNotEmpty
+                                  ? _pins.first.point
+                                  : _india,
+                              initialZoom: _pins.isNotEmpty ? 5 : 4.5,
+                              onMapReady: _onMapReady,
+                              interactionOptions: const InteractionOptions(
+                                flags: InteractiveFlag.all &
+                                    ~InteractiveFlag.rotate,
+                              ),
+                            ),
+                            children: [
+                              TileLayer(
+                                urlTemplate:
+                                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                userAgentPackageName:
+                                    'com.imt.familytree_app',
+                              ),
+                              MarkerLayer(
+                                markers: [
+                                  for (final pin in _pins)
+                                    Marker(
+                                      point: pin.point,
+                                      width: _activeId == pin.member.id
+                                          ? 48
+                                          : 42,
+                                      height: _activeId == pin.member.id
+                                          ? 56
+                                          : 50,
+                                      alignment: Alignment.bottomCenter,
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: () => _focusPin(
+                                          pin,
+                                          revealMap: false,
+                                        ),
+                                        child: _PinMarker(
+                                          pin: pin,
+                                          active:
+                                              _activeId == pin.member.id,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
                           ),
-                          MarkerLayer(
-                            markers: [
-                              for (final pin in _pins)
-                                Marker(
-                                  point: pin.point,
-                                  width: _activeId == pin.member.id ? 48 : 42,
-                                  height:
-                                      _activeId == pin.member.id ? 56 : 50,
-                                  alignment: Alignment.bottomCenter,
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () => _focusPin(pin),
-                                    child: _PinMarker(
-                                      pin: pin,
-                                      active:
-                                          _activeId == pin.member.id,
+                          if (_activePin != null)
+                            Positioned(
+                              left: 12,
+                              right: 12,
+                              bottom: 16,
+                              child: _ActivePinCard(
+                                pin: _activePin!,
+                                onClose: () =>
+                                    setState(() => _activeId = null),
+                              ),
+                            ),
+                          if (showEmptyCta)
+                            Center(
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 320),
+                                child: Material(
+                                  color: AppTheme.card,
+                                  elevation: 6,
+                                  borderRadius: BorderRadius.circular(18),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(18),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.location_on,
+                                          size: 36,
+                                          color: Color(0xFF0284C7),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        Text(
+                                          'Start mapping your family',
+                                          textAlign: TextAlign.center,
+                                          style: AppTheme.display(size: 18),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          'When you add a member, enter their city. Everyone with a location appears here as a pin.',
+                                          textAlign: TextAlign.center,
+                                          style: AppTheme.body(
+                                            size: 12,
+                                            color: AppTheme.muted,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 14),
+                                        FilledButton(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor:
+                                                const Color(0xFF0284C7),
+                                          ),
+                                          onPressed: () => context
+                                              .openShell('/family/profile'),
+                                          child: const Text(
+                                            'Add your location',
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
-                            ],
-                          ),
+                              ),
+                            ),
+                          if (_geoLoading)
+                            const Positioned(
+                              bottom: 12,
+                              left: 0,
+                              right: 0,
+                              child: Center(
+                                child: Chip(
+                                  avatar: SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                  label: Text('Locating…'),
+                                ),
+                              ),
+                            ),
                         ],
-                      ),
-                      if (_activePin != null)
-                        Positioned(
-                          left: 12,
-                          right: 12,
-                          bottom: 16,
-                          child: _ActivePinCard(
-                            pin: _activePin!,
-                            onClose: () => setState(() => _activeId = null),
-                          ),
-                        ),
-                      if (showEmptyCta)
-                        Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 320),
-                            child: Material(
-                              color: AppTheme.card,
-                              elevation: 6,
-                              borderRadius: BorderRadius.circular(18),
-                              child: Padding(
-                                padding: const EdgeInsets.all(18),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.location_on,
-                                      size: 36,
-                                      color: Color(0xFF0284C7),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      'Start mapping your family',
-                                      textAlign: TextAlign.center,
-                                      style: AppTheme.display(size: 18),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      'When you add a member, enter their city. Everyone with a location appears here as a pin.',
-                                      textAlign: TextAlign.center,
-                                      style: AppTheme.body(
-                                        size: 12,
-                                        color: AppTheme.muted,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 14),
-                                    FilledButton(
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor:
-                                            const Color(0xFF0284C7),
-                                      ),
-                                      onPressed: () =>
-                                          context.openShell('/family/profile'),
-                                      child: const Text(
-                                        'Add your location',
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      if (_geoLoading)
-                        const Positioned(
-                          bottom: 12,
-                          left: 0,
-                          right: 0,
-                          child: Center(
-                            child: Chip(
-                              avatar: SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                              label: Text('Locating…'),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  secondary: Material(
-                    color: AppTheme.card,
-                    elevation: 8,
-                    child: Column(
-                      children: [
+                      );
+
+                      final memberPanel = <Widget>[
                         Padding(
                           padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
                           child: TextField(
@@ -600,265 +628,322 @@ class _FamilyMapScreenState extends State<FamilyMapScreen>
                           ),
                         ),
                         const SizedBox(height: 6),
-                        Expanded(
-                          child: ListView(
-                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-                            children: [
-                              if (_filteredPins.isEmpty &&
-                                  _withLocation.isEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 18,
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      Icon(
-                                        Icons.location_off_outlined,
-                                        size: 28,
-                                        color: AppTheme.muted
-                                            .withValues(alpha: 0.7),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Text(
-                                        'No locations yet',
-                                        style: AppTheme.body(
-                                          weight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      TextButton(
-                                        onPressed: () =>
-                                            context.openShell('/family/profile'),
-                                        child: const Text(
-                                          'Add location from Profile',
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                        if (_filteredPins.isEmpty &&
+                            _withLocation.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 18),
+                            child: Column(
+                              children: [
+                                Icon(
+                                  Icons.location_off_outlined,
+                                  size: 28,
+                                  color: AppTheme.muted
+                                      .withValues(alpha: 0.7),
                                 ),
-                              if (_filteredPins.isNotEmpty) ...[
+                                const SizedBox(height: 8),
                                 Text(
-                                  'ON MAP (${_filteredPins.length})',
+                                  'No locations yet',
                                   style: AppTheme.body(
-                                    size: 11,
-                                    weight: FontWeight.w800,
-                                    color: AppTheme.forest,
+                                    weight: FontWeight.w700,
                                   ),
                                 ),
-                                const SizedBox(height: 6),
+                                TextButton(
+                                  onPressed: () => context
+                                      .openShell('/family/profile'),
+                                  child: const Text(
+                                    'Add location from Profile',
+                                  ),
+                                ),
                               ],
-                              ..._filteredPins.map((pin) {
-                                final active =
-                                    _activeId == pin.member.id;
-                                final url = mediaUrl(pin.member.avatar);
-                                return Padding(
-                                  padding:
-                                      const EdgeInsets.only(bottom: 8),
-                                  child: Material(
-                                    color: active
-                                        ? AppTheme.unreadFill
-                                        : AppTheme.softFill,
-                                    borderRadius: BorderRadius.circular(14),
-                                    child: InkWell(
-                                      onTap: () => _focusPin(pin),
-                                      borderRadius:
-                                          BorderRadius.circular(14),
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(10),
-                                        child: Row(
+                            ),
+                          ),
+                        if (_filteredPins.isNotEmpty) ...[
+                          Padding(
+                            padding:
+                                const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                            child: Text(
+                              'ON MAP (${_filteredPins.length})',
+                              style: AppTheme.body(
+                                size: 11,
+                                weight: FontWeight.w800,
+                                color: AppTheme.forest,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                        ],
+                        ..._filteredPins.map((pin) {
+                          final active = _activeId == pin.member.id;
+                          final url = mediaUrl(pin.member.avatar);
+                          return Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                            child: Material(
+                              color: active
+                                  ? AppTheme.unreadFill
+                                  : AppTheme.softFill,
+                              borderRadius: BorderRadius.circular(14),
+                              child: InkWell(
+                                onTap: () => _focusPin(pin),
+                                borderRadius: BorderRadius.circular(14),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(10),
+                                  child: Row(
+                                    children: [
+                                      CircleAvatar(
+                                        radius: 18,
+                                        backgroundColor: pin.color
+                                            .withValues(alpha: 0.18),
+                                        backgroundImage: url != null
+                                            ? NetworkImage(url)
+                                            : null,
+                                        child: url == null
+                                            ? Text(
+                                                pin.member.name.isNotEmpty
+                                                    ? pin.member.name[0]
+                                                        .toUpperCase()
+                                                    : '?',
+                                                style: TextStyle(
+                                                  fontWeight:
+                                                      FontWeight.w800,
+                                                  color: pin.color,
+                                                ),
+                                              )
+                                            : null,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
                                           children: [
-                                            CircleAvatar(
-                                              radius: 18,
-                                              backgroundColor: pin.color
-                                                  .withValues(alpha: 0.18),
-                                              backgroundImage: url != null
-                                                  ? NetworkImage(url)
-                                                  : null,
-                                              child: url == null
-                                                  ? Text(
-                                                      pin.member.name
-                                                              .isNotEmpty
-                                                          ? pin.member
-                                                              .name[0]
-                                                              .toUpperCase()
-                                                          : '?',
-                                                      style: TextStyle(
-                                                        fontWeight:
-                                                            FontWeight
-                                                                .w800,
-                                                        color: pin.color,
-                                                      ),
-                                                    )
-                                                  : null,
-                                            ),
-                                            const SizedBox(width: 10),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment
-                                                        .start,
-                                                children: [
-                                                  Text(
-                                                    pin.member.name,
-                                                    maxLines: 1,
-                                                    overflow: TextOverflow
-                                                        .ellipsis,
-                                                    style: AppTheme.body(
-                                                      weight:
-                                                          FontWeight.w800,
-                                                    ),
-                                                  ),
-                                                  Text(
-                                                    [
-                                                      pin.member
-                                                              .relationship ??
-                                                          '',
-                                                      pin.locationText,
-                                                    ]
-                                                        .where((e) => e
-                                                            .trim()
-                                                            .isNotEmpty)
-                                                        .join(' · '),
-                                                    maxLines: 1,
-                                                    overflow: TextOverflow
-                                                        .ellipsis,
-                                                    style: AppTheme.body(
-                                                      size: 11,
-                                                      color:
-                                                          AppTheme.muted,
-                                                    ),
-                                                  ),
-                                                ],
+                                            Text(
+                                              pin.member.name,
+                                              maxLines: 1,
+                                              overflow:
+                                                  TextOverflow.ellipsis,
+                                              style: AppTheme.body(
+                                                weight: FontWeight.w800,
                                               ),
                                             ),
-                                            Icon(
-                                              Icons.near_me_outlined,
-                                              size: 18,
-                                              color: pin.color,
+                                            Text(
+                                              [
+                                                pin.member.relationship ??
+                                                    '',
+                                                pin.locationText,
+                                              ]
+                                                  .where((e) =>
+                                                      e.trim().isNotEmpty)
+                                                  .join(' · '),
+                                              maxLines: 1,
+                                              overflow:
+                                                  TextOverflow.ellipsis,
+                                              style: AppTheme.body(
+                                                size: 11,
+                                                color: AppTheme.muted,
+                                              ),
                                             ),
                                           ],
                                         ),
                                       ),
-                                    ),
-                                  ),
-                                );
-                              }),
-                              if (!_geoLoading &&
-                                  _unresolvedLocation.isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                Text(
-                                  'COULDN\'T PLACE (${_unresolvedLocation.length})',
-                                  style: AppTheme.body(
-                                    size: 11,
-                                    weight: FontWeight.w800,
-                                    color: const Color(0xFFB45309),
+                                      Icon(
+                                        Icons.near_me_outlined,
+                                        size: 18,
+                                        color: pin.color,
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Tap to retry locating them on the map',
+                              ),
+                            ),
+                          );
+                        }),
+                        if (!_geoLoading &&
+                            _unresolvedLocation.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Padding(
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 12),
+                            child: Text(
+                              "COULDN'T PLACE (${_unresolvedLocation.length})",
+                              style: AppTheme.body(
+                                size: 11,
+                                weight: FontWeight.w800,
+                                color: const Color(0xFFB45309),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Padding(
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 12),
+                            child: Text(
+                              'Tap to retry locating them on the map',
+                              style: AppTheme.body(
+                                size: 11,
+                                color: AppTheme.muted,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          ..._unresolvedLocation.map((m) {
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              child: ListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                onTap: () => _focusMember(m),
+                                leading: Icon(
+                                  Icons.refresh_rounded,
+                                  color: AppTheme.forest,
+                                ),
+                                title: Text(
+                                  m.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTheme.body(
+                                    weight: FontWeight.w700,
+                                    size: 13,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  _locationText(m),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: AppTheme.body(
                                     size: 11,
                                     color: AppTheme.muted,
                                   ),
                                 ),
-                                const SizedBox(height: 6),
-                                ..._unresolvedLocation.map((m) {
-                                  return ListTile(
-                                    dense: true,
-                                    contentPadding: EdgeInsets.zero,
-                                    onTap: () => _focusMember(m),
-                                    leading: Icon(
-                                      Icons.refresh_rounded,
-                                      color: AppTheme.forest,
+                              ),
+                            );
+                          }),
+                        ],
+                        if (_missing.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Padding(
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 12),
+                            child: Text(
+                              'MISSING LOCATION (${_missing.length})',
+                              style: AppTheme.body(
+                                size: 11,
+                                weight: FontWeight.w800,
+                                color: const Color(0xFFB45309),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          ..._missing.map((m) {
+                            final color = _markerColors[
+                                m.name.hashCode.abs() %
+                                    _markerColors.length];
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              child: ListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                leading: CircleAvatar(
+                                  radius: 16,
+                                  backgroundColor:
+                                      color.withValues(alpha: 0.18),
+                                  child: Text(
+                                    m.name.isNotEmpty
+                                        ? m.name[0].toUpperCase()
+                                        : '?',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      color: color,
                                     ),
-                                    title: Text(
-                                      m.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTheme.body(
-                                        weight: FontWeight.w700,
-                                        size: 13,
-                                      ),
-                                    ),
-                                    subtitle: Text(
-                                      _locationText(m),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTheme.body(
-                                        size: 11,
-                                        color: AppTheme.muted,
-                                      ),
-                                    ),
-                                  );
-                                }),
-                              ],
-                              if (_missing.isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                Text(
-                                  'MISSING LOCATION (${_missing.length})',
+                                  ),
+                                ),
+                                title: Text(
+                                  m.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTheme.body(
+                                    weight: FontWeight.w700,
+                                    size: 13,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  m.relationship ?? 'Member',
                                   style: AppTheme.body(
                                     size: 11,
-                                    weight: FontWeight.w800,
-                                    color: const Color(0xFFB45309),
+                                    color: AppTheme.muted,
                                   ),
                                 ),
-                                const SizedBox(height: 6),
-                                ..._missing.take(8).map((m) {
-                                  final color = _markerColors[
-                                      m.name.hashCode.abs() %
-                                          _markerColors.length];
-                                  return ListTile(
-                                    dense: true,
-                                    contentPadding: EdgeInsets.zero,
-                                    leading: CircleAvatar(
-                                      radius: 16,
-                                      backgroundColor:
-                                          color.withValues(alpha: 0.18),
-                                      child: Text(
-                                        m.name.isNotEmpty
-                                            ? m.name[0].toUpperCase()
-                                            : '?',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          color: color,
-                                        ),
-                                      ),
-                                    ),
-                                    title: Text(
-                                      m.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTheme.body(
-                                        weight: FontWeight.w700,
-                                        size: 13,
-                                      ),
-                                    ),
-                                    subtitle: Text(
-                                      m.relationship ?? 'Member',
-                                      style: AppTheme.body(
-                                        size: 11,
-                                        color: AppTheme.muted,
-                                      ),
-                                    ),
-                                  );
-                                }),
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: TextButton(
-                                    onPressed: () =>
-                                        context.openShell('/family/profile'),
-                                    child: const Text(
-                                      'Add your location in Profile',
-                                    ),
-                                  ),
+                              ),
+                            );
+                          }),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              child: TextButton(
+                                onPressed: () =>
+                                    context.openShell('/family/profile'),
+                                child: const Text(
+                                  'Add your location in Profile',
                                 ),
-                              ],
-                            ],
+                              ),
+                            ),
                           ),
+                        ],
+                        const SizedBox(height: 20),
+                      ];
+
+                      if (wide) {
+                        return ResponsiveSplit(
+                          primary: mapStack,
+                          secondary: Material(
+                            color: AppTheme.card,
+                            elevation: 8,
+                            child: ListView(
+                              padding: EdgeInsets.zero,
+                              children: memberPanel,
+                            ),
+                          ),
+                        );
+                      }
+
+                      final mapH =
+                          (constraints.maxHeight * 0.42).clamp(220.0, 360.0);
+                      return Scrollbar(
+                        controller: _pageScroll,
+                        child: CustomScrollView(
+                          controller: _pageScroll,
+                          slivers: [
+                            SliverToBoxAdapter(
+                              child: SizedBox(
+                                height: mapH,
+                                child: mapStack,
+                              ),
+                            ),
+                            SliverToBoxAdapter(
+                              child: Material(
+                                color: AppTheme.card,
+                                elevation: 8,
+                                borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(18),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: memberPanel,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
+                      );
+                    },
                   ),
                 ),
               ],

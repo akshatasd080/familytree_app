@@ -131,7 +131,7 @@ class _TreeMemberProfileSheet extends StatefulWidget {
 }
 
 class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
-  String _tab = 'education';
+  String _tab = 'family';
   bool _photosLoading = false;
   List<Map<String, dynamic>> _photos = const [];
   late FamilyMember _member;
@@ -847,66 +847,35 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                         value: dobLabel,
                         muted: dob.isEmpty,
                       ),
-                      if (kinRows.isNotEmpty) ...[
-                        const SizedBox(height: 14),
-                        Text(
-                          'FAMILY',
-                          style: AppTheme.body(
-                            size: 11,
-                            weight: FontWeight.w800,
-                            color: AppTheme.muted,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        for (final row in kinRows) ...[
-                          Text(
-                            row.key,
-                            style: AppTheme.body(
-                              size: 11,
-                              color: AppTheme.muted,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          for (final person in row.value)
-                            ListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              leading: CircleAvatar(
-                                radius: 14,
-                                backgroundColor:
-                                    AppTheme.forest.withValues(alpha: 0.12),
-                                backgroundImage: mediaUrl(person.avatar) != null
-                                    ? NetworkImage(mediaUrl(person.avatar)!)
-                                    : null,
-                                child: mediaUrl(person.avatar) == null
-                                    ? Text(
-                                        person.name.isNotEmpty
-                                            ? person.name[0].toUpperCase()
-                                            : '?',
-                                        style: const TextStyle(fontSize: 11),
-                                      )
-                                    : null,
-                              ),
-                              title: Text(person.name),
-                              onTap: widget.onOpenKin == null
-                                  ? null
-                                  : () {
-                                      Navigator.pop(context);
-                                      widget.onOpenKin!(person);
-                                    },
-                            ),
-                        ],
-                      ],
                       const SizedBox(height: 12),
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
                           children: [
-                            for (final tab in const [
-                              ('education', 'Education', Icons.school_outlined),
-                              ('photos', 'Photos', Icons.photo_library_outlined),
+                            for (final tab in [
+                              (
+                                'family',
+                                kinRows.isEmpty
+                                    ? 'Family'
+                                    : 'Family (${kinRows.fold<int>(0, (n, r) => n + r.value.length)})',
+                                Icons.groups_outlined,
+                              ),
+                              (
+                                'education',
+                                'Education',
+                                Icons.school_outlined,
+                              ),
+                              (
+                                'photos',
+                                'Photos',
+                                Icons.photo_library_outlined,
+                              ),
                               ('job', 'Job', Icons.work_outline),
-                              ('blood', 'Blood group', Icons.water_drop_outlined),
+                              (
+                                'blood',
+                                'Blood group',
+                                Icons.water_drop_outlined,
+                              ),
                             ])
                               Padding(
                                 padding: const EdgeInsets.only(right: 6),
@@ -955,6 +924,7 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                           jobPrivate: jobPrivate,
                           blood: blood,
                           bloodPrivate: bloodPrivate,
+                          kinRows: kinRows,
                           canEdit: widget.isAdmin || _isMe,
                         ),
                       ),
@@ -1079,9 +1049,94 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
     required bool jobPrivate,
     required String blood,
     required bool bloodPrivate,
+    required List<MapEntry<String, List<FamilyMember>>> kinRows,
     required bool canEdit,
   }) {
     switch (_tab) {
+      case 'family':
+        if (kinRows.isEmpty) {
+          return const _EmptyTab(
+            icon: Icons.groups_outlined,
+            message: 'No family links yet',
+            hint: 'Parents, spouse, children and siblings will show here.',
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final row in kinRows) ...[
+              Text(
+                row.key.toUpperCase(),
+                style: AppTheme.body(
+                  size: 11,
+                  weight: FontWeight.w800,
+                  color: AppTheme.muted,
+                ),
+              ),
+              const SizedBox(height: 6),
+              for (final person in row.value)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Material(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: widget.onOpenKin == null
+                          ? null
+                          : () {
+                              Navigator.pop(context);
+                              widget.onOpenKin!(person);
+                            },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 16,
+                              backgroundColor:
+                                  AppTheme.forest.withValues(alpha: 0.12),
+                              backgroundImage: mediaUrl(person.avatar) != null
+                                  ? NetworkImage(mediaUrl(person.avatar)!)
+                                  : null,
+                              child: mediaUrl(person.avatar) == null
+                                  ? Text(
+                                      person.name.isNotEmpty
+                                          ? person.name[0].toUpperCase()
+                                          : '?',
+                                      style: const TextStyle(fontSize: 12),
+                                    )
+                                  : null,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                person.name,
+                                style: AppTheme.body(
+                                  size: 13,
+                                  weight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            if (widget.onOpenKin != null)
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                color: AppTheme.muted,
+                                size: 18,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+            ],
+          ],
+        );
       case 'photos':
         if (_photosLoading) {
           return const Center(child: CircularProgressIndicator());
