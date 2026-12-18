@@ -495,229 +495,230 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     context.watch<ThemeSettingsProvider>();
+    final shortScreen = MediaQuery.sizeOf(context).height < 740;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    // Keep Find tab locked to the viewport; unlock only for keyboard / results.
+    final lockScroll = _tab == 0 &&
+        !keyboardOpen &&
+        _lookupResult == null &&
+        _error == null;
+
     return Scaffold(
       backgroundColor: AppTheme.canvas,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-              child: Row(
-                children: [
-                  const Spacer(),
-                  Material(
-                    color: AppTheme.card,
-                    borderRadius: BorderRadius.circular(12),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => context.go('/'),
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppTheme.borderSoft),
-                        ),
-                        child: Icon(
-                          Icons.home_outlined,
-                          color: AppTheme.ink,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+      resizeToAvoidBottomInset: true,
+      body: Stack(
+        children: [
+          Positioned(
+            top: -20,
+            left: -30,
+            child: Icon(
+              Icons.eco,
+              size: 120,
+              color: const Color(0xFF8DBA7A).withValues(alpha: 0.18),
+            ),
+          ),
+          Positioned(
+            bottom: 40,
+            right: -24,
+            child: Icon(
+              Icons.eco,
+              size: 140,
+              color: const Color(0xFF3D6B4F).withValues(alpha: 0.12),
+            ),
+          ),
+          Positioned(
+            top: 180,
+            right: -10,
+            child: Transform.rotate(
+              angle: 0.6,
+              child: Icon(
+                Icons.eco,
+                size: 70,
+                color: const Color(0xFF8DBA7A).withValues(alpha: 0.14),
               ),
             ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final maxW = constraints.maxWidth > 520
-                      ? 480.0
-                      : constraints.maxWidth;
-                  return Align(
-                    alignment: Alignment.topCenter,
-                    child: SizedBox(
-                      width: maxW,
-                      child: ListView(
-                        controller: _scrollController,
-                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+          ),
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final maxW =
+                    constraints.maxWidth > 520 ? 480.0 : constraints.maxWidth;
+
+                return Align(
+                  alignment: Alignment.topCenter,
+                  child: SizedBox(
+                    width: maxW,
+                    height: constraints.maxHeight,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          AspectRatio(
-                            aspectRatio: 16 / 10,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: AppTheme.cream,
-                                borderRadius: BorderRadius.circular(24),
-                                gradient: RadialGradient(
-                                  center: const Alignment(0, -0.2),
-                                  radius: 0.9,
-                                  colors: [
-                                    const Color(0xFF8DBA7A)
-                                        .withValues(alpha: 0.35),
-                                    AppTheme.cream,
-                                  ],
-                                ),
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(24),
-                                child: Image.asset(
-                                  'assets/images/family-tree-labeled.png',
-                                  fit: BoxFit.contain,
-                                  errorBuilder: (_, __, ___) => Center(
-                                    child: Icon(
-                                      Icons.park,
-                                      size: 64,
-                                      color: AppTheme.forest,
-                                    ),
-                                  ),
-                                ),
-                              ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Material(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          elevation: 1,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => context.go('/'),
+                            child: const SizedBox(
+                              width: 40,
+                              height: 40,
+                              child: Icon(Icons.home_outlined, size: 22),
                             ),
                           ),
-                          const SizedBox(height: 16),
-                          if (_tab == 0) ...[
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
+                        ),
+                      ),
+                      SizedBox(height: shortScreen ? 6 : 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.9),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: AppTheme.borderSoft),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFF2D5A42),
+                                  shape: BoxShape.circle,
+                                ),
                               ),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.75),
-                                borderRadius: BorderRadius.circular(999),
+                              const SizedBox(width: 7),
+                              Text(
+                                'Your roots, connected',
+                                style: AppTheme.body(
+                                  size: 11,
+                                  weight: FontWeight.w600,
+                                  color: const Color(0xFF2D5A42),
+                                ),
                               ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.park,
-                                    size: 14,
-                                    color: AppTheme.forest,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      'Your roots, connected',
-                                      style: AppTheme.body(
-                                        size: 11,
-                                        weight: FontWeight.w600,
-                                        color: AppTheme.forest,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'Every branch tells a story',
-                              style: AppTheme.display(size: 28),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Already in a family? Sign in. New here? Check your email, then create a tree or request to join.',
-                              style: AppTheme.body(
-                                color: AppTheme.mutedSoft,
-                                size: 13,
-                              ),
-                            ),
-                          ] else if (_tab == 1) ...[
-                            FtSectionCard(
+                            ],
+                          ),
+                        ),
+                      ),
+                      SizedBox(height: shortScreen ? 4 : 6),
+                      Text(
+                        'Every branch tells a story',
+                        style: AppTheme.display(
+                          size: shortScreen ? 20 : 24,
+                          color: const Color(0xFF1B4332),
+                        ),
+                      ),
+                      SizedBox(height: shortScreen ? 6 : 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          gradient: LinearGradient(
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                            colors: [
+                              const Color(0xFF3D6B4F).withValues(alpha: 0.12),
+                              const Color(0xFF8DBA7A).withValues(alpha: 0.18),
+                              const Color(0xFFF4EFE6).withValues(alpha: 0.9),
+                            ],
+                          ),
+                          border: Border.all(color: AppTheme.borderSoft),
+                        ),
+                        child: Row(
+                          children: [
+                            const FtBrandMark(size: 40),
+                            const SizedBox(width: 10),
+                            Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'New here?',
-                                    style:
-                                        AppTheme.body(weight: FontWeight.w700),
+                                    'Family Tree',
+                                    style: AppTheme.display(size: 17),
                                   ),
-                                  const SizedBox(height: 4),
                                   Text(
-                                    'Start your own family tree — only if you are not already in a family.',
+                                    'Heritage & Connection',
                                     style: AppTheme.body(
-                                      size: 12,
+                                      size: 11,
                                       color: AppTheme.muted,
                                     ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  FilledButton.icon(
-                                    onPressed: () =>
-                                        context.go('/family/register'),
-                                    icon: const Icon(Icons.park),
-                                    label: const Text('Create your family'),
                                   ),
                                 ],
                               ),
                             ),
                           ],
-                          const SizedBox(height: 20),
-                          Row(
+                        ),
+                      ),
+                      SizedBox(height: shortScreen ? 8 : 10),
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF0EBE3),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          children: [
+                            _TabBtn(
+                              label: 'Find family',
+                              icon: Icons.search,
+                              selected: _tab == 0,
+                              onTap: () => setState(() => _tab = 0),
+                            ),
+                            _TabBtn(
+                              label: 'Sign in',
+                              icon: Icons.person_outline,
+                              selected: _tab == 1,
+                              onTap: () => setState(() => _tab = 1),
+                            ),
+                            _TabBtn(
+                              label: 'Request to join',
+                              icon: Icons.group_add_outlined,
+                              selected: _tab == 2,
+                              onTap: () => setState(() => _tab = 2),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(height: shortScreen ? 8 : 10),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          controller: _scrollController,
+                          physics: lockScroll
+                              ? const NeverScrollableScrollPhysics()
+                              : const ClampingScrollPhysics(),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              const FtBrandMark(),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Family Tree',
-                                      style: AppTheme.display(size: 18),
-                                    ),
-                                    Text(
-                                      'Heritage & connection',
-                                      style: AppTheme.body(
-                                        size: 11,
-                                        color: AppTheme.muted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                              if (_tab == 0)
+                                ..._findBody(compact: shortScreen)
+                              else if (_tab == 1)
+                                ..._signInBody()
+                              else
+                                ..._joinBody(),
                             ],
                           ),
-                          const SizedBox(height: 16),
-                          Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: BoxDecoration(
-                              color: AppTheme.tabTrack,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Row(
-                              children: [
-                                _TabBtn(
-                                  label: 'Find family',
-                                  selected: _tab == 0,
-                                  onTap: () => setState(() => _tab = 0),
-                                ),
-                                _TabBtn(
-                                  label: 'Sign in',
-                                  selected: _tab == 1,
-                                  onTap: () => setState(() => _tab = 1),
-                                ),
-                                _TabBtn(
-                                  label: 'Request to join',
-                                  selected: _tab == 2,
-                                  onTap: () => setState(() => _tab = 2),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 18),
-                          if (_tab == 0)
-                            ..._findBody()
-                          else if (_tab == 1)
-                            ..._signInBody()
-                          else
-                            ..._joinBody(),
+                        ),
+                      ),
                         ],
                       ),
                     ),
-                  );
-                },
-              ),
+                  ),
+                );
+              },
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -783,8 +784,10 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         const SizedBox(height: 10),
       ],
-      Text('Email or mobile',
-          style: AppTheme.body(size: 12, weight: FontWeight.w600)),
+      Text(
+        'Email or mobile',
+        style: AppTheme.body(size: 13, weight: FontWeight.w700),
+      ),
       const SizedBox(height: 6),
       TextField(
         controller: _email,
@@ -800,8 +803,10 @@ class _LoginScreenState extends State<LoginScreen> {
         },
       ),
       const SizedBox(height: 12),
-      Text('Password',
-          style: AppTheme.body(size: 12, weight: FontWeight.w600)),
+      Text(
+        'Password',
+        style: AppTheme.body(size: 13, weight: FontWeight.w700),
+      ),
       const SizedBox(height: 6),
       TextField(
         controller: _password,
@@ -836,28 +841,58 @@ class _LoginScreenState extends State<LoginScreen> {
             style: AppTheme.body(
               size: 13,
               weight: FontWeight.w600,
-              color: AppTheme.forest,
+              color: const Color(0xFF2D5A42),
             ),
           ),
         ),
       ),
-      FilledButton(
-        onPressed: _signingIn ? null : _signIn,
-        child: _signingIn
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.black,
+      SizedBox(
+        width: double.infinity,
+        height: 48,
+        child: FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF2D5A42),
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+          onPressed: _signingIn ? null : _signIn,
+          child: _signingIn
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : Text(
+                  'Sign in',
+                  style: AppTheme.body(
+                    weight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
                 ),
-              )
-            : const Text('Sign in'),
+        ),
+      ),
+      const SizedBox(height: 8),
+      Center(
+        child: TextButton(
+          onPressed: () => context.go('/family/register'),
+          child: Text(
+            'New here? Create your family',
+            style: AppTheme.body(
+              weight: FontWeight.w700,
+              color: const Color(0xFF2D5A42),
+            ),
+          ),
+        ),
       ),
     ];
   }
 
-  List<Widget> _findBody() {
+  List<Widget> _findBody({bool compact = false}) {
     final memberPhone = () {
       final fromLookup =
           (_lookupResult?['phone'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
@@ -873,17 +908,29 @@ class _LoginScreenState extends State<LoginScreen> {
         : (_checkEmail.text.trim().isNotEmpty
             ? _checkEmail.text.trim().toLowerCase()
             : null);
+    final gap = compact ? 8.0 : 10.0;
 
     return [
-      Text('Find my family', style: AppTheme.display(size: 24)),
-      const SizedBox(height: 6),
+      Row(
+        children: [
+          Icon(Icons.eco, size: 18, color: AppTheme.forest),
+          const SizedBox(width: 6),
+          Text(
+            'Find my family',
+            style: AppTheme.display(size: compact ? 22 : 24),
+          ),
+        ],
+      ),
+      const SizedBox(height: 4),
       Text(
         'Check if you already belong to a family, or search to join one.',
         style: AppTheme.body(color: AppTheme.mutedSoft, size: 13),
       ),
-      const SizedBox(height: 14),
-      if (_error != null)
+      SizedBox(height: gap),
+      if (_error != null) ...[
         Text(_error!, style: AppTheme.body(color: Colors.red, size: 13)),
+        SizedBox(height: gap),
+      ],
       TextField(
         controller: _checkPhone,
         keyboardType: TextInputType.number,
@@ -892,8 +939,7 @@ class _LoginScreenState extends State<LoginScreen> {
         maxLengthEnforcement: MaxLengthEnforcement.enforced,
         inputFormatters: indianMobileInputFormatters,
         decoration: const InputDecoration(
-          labelText: 'Mobile number',
-          hintText: '10-digit mobile',
+          hintText: 'Mobile number',
           prefixIcon: Icon(Icons.smartphone),
           helperText: 'Exactly 10 digits',
           counterText: '',
@@ -902,30 +948,49 @@ class _LoginScreenState extends State<LoginScreen> {
           if (_error != null) setState(() => _error = null);
         },
       ),
-      const SizedBox(height: 10),
+      SizedBox(height: gap),
       TextField(
         controller: _checkEmail,
+        keyboardType: TextInputType.emailAddress,
         decoration: const InputDecoration(
-          labelText: 'Or email',
+          hintText: 'Or email',
           prefixIcon: Icon(Icons.mail_outline),
         ),
       ),
-      const SizedBox(height: 12),
-      FilledButton(
-        onPressed: _lookupLoading ? null : _lookup,
-        child: _lookupLoading
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.black,
-                ),
-              )
-            : const Text('Check membership'),
+      SizedBox(height: gap),
+      SizedBox(
+        width: double.infinity,
+        height: 48,
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF2D5A42),
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+          onPressed: _lookupLoading ? null : _lookup,
+          icon: _lookupLoading
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Icon(Icons.search, size: 18, color: Colors.white),
+          label: Text(
+            'Check membership',
+            style: AppTheme.body(
+              weight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+        ),
       ),
       if (_lookupResult != null) ...[
-        const SizedBox(height: 12),
+        SizedBox(height: gap),
         FtSectionCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1021,26 +1086,71 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ),
       ],
-      const SizedBox(height: 16),
-      TextButton(
-        onPressed: () => setState(() => _tab = 2),
-        child: Text(
-          'Request to join a family',
-          style: AppTheme.body(weight: FontWeight.w700, color: AppTheme.forest),
-        ),
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF2D5A42),
+                side: const BorderSide(color: Color(0xFF2D5A42)),
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              onPressed: () => setState(() => _tab = 2),
+              icon: const Icon(Icons.person_add_alt_1_outlined, size: 16),
+              label: Text(
+                'Request to join a family',
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                style: AppTheme.body(
+                  size: 11,
+                  weight: FontWeight.w700,
+                  color: const Color(0xFF2D5A42),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF2D5A42),
+                side: const BorderSide(color: Color(0xFF2D5A42)),
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              onPressed: () => context.go('/family/register'),
+              icon: const Icon(Icons.eco_outlined, size: 16),
+              label: Text(
+                'Create a new family',
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                style: AppTheme.body(
+                  size: 11,
+                  weight: FontWeight.w700,
+                  color: const Color(0xFF2D5A42),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
-      TextButton(
-        onPressed: () => context.go('/family/register'),
-        child: Text(
-          'Create a new family',
-          style: AppTheme.body(weight: FontWeight.w700, color: AppTheme.forest),
-        ),
-      ),
-      TextButton(
-        onPressed: () => context.go('/family/join'),
-        child: Text(
-          'Have an invite OTP?',
-          style: AppTheme.body(color: AppTheme.muted),
+      const SizedBox(height: 4),
+      Center(
+        child: TextButton(
+          onPressed: () => context.go('/family/join'),
+          child: Text(
+            'Have an invite OTP?  ›',
+            style: AppTheme.body(
+              weight: FontWeight.w700,
+              color: const Color(0xFF2D5A42),
+            ),
+          ),
         ),
       ),
     ];
@@ -2280,44 +2390,52 @@ class _TabBtn extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.icon,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
+    final fg = selected ? Colors.white : AppTheme.ink;
     return Expanded(
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          height: 36,
+          height: 40,
           alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           decoration: BoxDecoration(
-            color: selected ? Colors.white : Colors.transparent,
+            color: selected ? const Color(0xFF2D5A42) : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.05),
-                      blurRadius: 4,
-                    ),
-                  ]
-                : null,
           ),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTheme.body(
-              size: 11,
-              weight: FontWeight.w700,
-              color: selected ? AppTheme.ink : AppTheme.muted,
-            ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 13, color: fg),
+                const SizedBox(width: 3),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.body(
+                    size: 10,
+                    weight: FontWeight.w700,
+                    color: fg,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
