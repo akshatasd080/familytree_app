@@ -981,7 +981,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 )
               : const Icon(Icons.search, size: 18, color: Colors.white),
           label: Text(
-            'Check membership',
+            'Check family',
             style: AppTheme.body(
               weight: FontWeight.w700,
               color: Colors.white,
@@ -1134,73 +1134,6 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ),
       ],
-      const SizedBox(height: 10),
-      Row(
-        children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFF2D5A42),
-                side: const BorderSide(color: Color(0xFF2D5A42)),
-                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              onPressed: () => setState(() => _tab = 2),
-              icon: const Icon(Icons.person_add_alt_1_outlined, size: 16),
-              label: Text(
-                'Request to join a family',
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                style: AppTheme.body(
-                  size: 11,
-                  weight: FontWeight.w700,
-                  color: const Color(0xFF2D5A42),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFF2D5A42),
-                side: const BorderSide(color: Color(0xFF2D5A42)),
-                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              onPressed: () => context.go('/family/register'),
-              icon: const Icon(Icons.eco_outlined, size: 16),
-              label: Text(
-                'Create a new family',
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                style: AppTheme.body(
-                  size: 11,
-                  weight: FontWeight.w700,
-                  color: const Color(0xFF2D5A42),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 4),
-      Center(
-        child: TextButton(
-          onPressed: () => context.go('/family/join'),
-          child: Text(
-            'Have an invite OTP?  ›',
-            style: AppTheme.body(
-              weight: FontWeight.w700,
-              color: const Color(0xFF2D5A42),
-            ),
-          ),
-        ),
-      ),
     ];
   }
 
