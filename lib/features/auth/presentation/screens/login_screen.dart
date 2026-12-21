@@ -2167,6 +2167,7 @@ class _OtpPasswordSheetState extends State<_OtpPasswordSheet> {
                   const SizedBox(height: 16),
                   if (_method == 'phone')
                     TextField(
+                      key: const ValueKey('reset-phone-input'),
                       controller: _phone,
                       keyboardType: TextInputType.phone,
                       maxLength: 10,
@@ -2179,8 +2180,10 @@ class _OtpPasswordSheetState extends State<_OtpPasswordSheet> {
                     )
                   else
                     TextField(
+                      key: const ValueKey('reset-email-input'),
                       controller: _email,
                       keyboardType: TextInputType.emailAddress,
+                      autocorrect: false,
                       decoration: const InputDecoration(labelText: 'Email'),
                     ),
                   const SizedBox(height: 14),
