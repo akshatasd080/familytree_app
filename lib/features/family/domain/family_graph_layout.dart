@@ -812,8 +812,10 @@ FamilyLayoutResult buildFamilyLayout(
     ..sort((a, b) {
       final aPeople = orderPeople(unionByKey[a] ?? {});
       final bPeople = orderPeople(unionByKey[b] ?? {});
-      return _personName(byId[aPeople.first])
-          .compareTo(_personName(byId[bPeople.first]));
+      final aId = aPeople.isEmpty ? null : aPeople.first;
+      final bId = bPeople.isEmpty ? null : bPeople.first;
+      return _personName(aId == null ? null : byId[aId])
+          .compareTo(_personName(bId == null ? null : byId[bId]));
     });
 
   var rootLeft = gutter;
@@ -861,10 +863,26 @@ FamilyLayoutResult buildFamilyLayout(
     }
     final kids = childrenOf(key);
     if (kids.isEmpty || people.isEmpty) return;
-    final parentBottom = pos[people.first]!.dy + nodeH;
+    final parentPos = pos[people.first];
+    if (parentPos == null) return;
+    final parentBottom = parentPos.dy + nodeH;
     final busY = parentBottom + rowGap / 2;
     final parentX = unionCenterX(key);
-    final childXs = kids.map(unionCenterX).toList();
+    final drawableKids = <({String childKey, Offset childPos, double childX})>[];
+    for (final childKey in kids) {
+      final childPeople =
+          orderPeople(unionByKey[childKey] ?? {}).where(pos.containsKey);
+      if (childPeople.isEmpty) continue;
+      final childPos = pos[childPeople.first];
+      if (childPos == null) continue;
+      drawableKids.add((
+        childKey: childKey,
+        childPos: childPos,
+        childX: unionCenterX(childKey),
+      ));
+    }
+    if (drawableKids.isEmpty) return;
+    final childXs = drawableKids.map((item) => item.childX).toList();
     final busLeft =
         [parentX, ...childXs].reduce((a, b) => a < b ? a : b);
     final busRight =
@@ -879,15 +897,12 @@ FamilyLayoutResult buildFamilyLayout(
         points: [Offset(busLeft, busY), Offset(busRight, busY)],
       ));
     }
-    for (var index = 0; index < kids.length; index++) {
-      final childPeople = orderPeople(unionByKey[kids[index]] ?? {});
-      if (childPeople.isEmpty) continue;
-      final childTop = pos[childPeople.first]!.dy;
+    for (final item in drawableKids) {
       layoutEdges.add(LayoutEdge(
         kind: 'parent',
         points: [
-          Offset(childXs[index], busY),
-          Offset(childXs[index], childTop),
+          Offset(item.childX, busY),
+          Offset(item.childX, item.childPos.dy),
         ],
       ));
     }

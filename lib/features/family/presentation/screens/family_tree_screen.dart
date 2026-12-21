@@ -713,18 +713,16 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
     );
     if (ok != true || !mounted) return;
     try {
-      final res = await context.read<FamilyApiService>().setFamilyMemberStatus(
+      final res = await context.read<FamilyApiService>().removeFamilyMember(
             familyId,
             person.id,
-            false,
           );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            MemberStatusCopy.successMessage(
+            MemberStatusCopy.deleteSuccessMessage(
               res.data,
-              nextActive: false,
               name: person.name,
             ),
           ),

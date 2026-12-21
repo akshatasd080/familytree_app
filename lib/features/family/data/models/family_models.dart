@@ -3,6 +3,7 @@ class FamilySummary {
     required this.id,
     required this.name,
     this.avatar,
+    this.description,
     this.isActive = true,
     this.relationship,
     this.role,
@@ -13,6 +14,7 @@ class FamilySummary {
   final String id;
   final String name;
   final String? avatar;
+  final String? description;
   final bool isActive;
   final String? relationship;
   final String? role;
@@ -31,6 +33,7 @@ class FamilySummary {
       id: (family['id'] ?? json['familyId'] ?? '').toString(),
       name: (family['name'] ?? json['familyName'] ?? 'Family').toString(),
       avatar: (family['avatar'] ?? json['avatar'])?.toString(),
+      description: (family['description'] ?? json['description'])?.toString(),
       isActive: family['is_active'] != false && family['isActive'] != false,
       relationship: rel.isEmpty ? null : rel,
       role: (json['role'] ?? family['role'])?.toString(),

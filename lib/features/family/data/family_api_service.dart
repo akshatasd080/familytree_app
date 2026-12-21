@@ -30,6 +30,10 @@ class FamilyApiService {
 
   Future<Response> listMyFamilies() => _api.get('/families/mine');
 
+  /// Logged-in user with no family — create a new tree.
+  Future<Response> createMyFamily(Map<String, dynamic> payload) =>
+      _api.post('/families/create', data: payload);
+
   Future<Response> getFamilySettings(String familyId) =>
       _api.get('/families/$familyId/settings');
 
@@ -111,8 +115,8 @@ class FamilyApiService {
         data: {'isAdmin': isAdmin},
       );
 
-  /// Soft-remove alias (same as [setFamilyMemberStatus] with isActive: false).
-  /// Backend unlinks relationships and hides chats/rooms/media/events.
+  /// Complete remove from this family (tree + Members). Login stays active so
+  /// they can create or join another family.
   Future<Response> removeFamilyMember(String familyId, String memberId) =>
       _api.delete('/families/$familyId/members/$memberId');
 

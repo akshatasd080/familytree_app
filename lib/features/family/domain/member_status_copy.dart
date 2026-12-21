@@ -1,30 +1,35 @@
 import '../../../core/network/api_exception.dart';
 
-/// Copy + helpers for soft-remove / reactivate (Family Hub Remove Member API).
+/// Copy + helpers for deactivate / reactivate / delete (Family Hub APIs).
 class MemberStatusCopy {
   MemberStatusCopy._();
 
-  static String deactivateTitle(String name) => 'Remove $name from the family?';
+  static String deactivateTitle(String name) => 'Deactivate $name?';
 
-  static String deactivateBody(String name) =>
-      '$name will leave the tree, be unlinked from everyone, and no longer '
-      'appear in chats, rooms, media, or events. They stay under Members as '
-      'Inactive and can be activated later (old links are not restored '
-      'automatically).';
+  static const deactivateBody =
+      'They will stay in Members as Inactive and cannot sign in until you '
+      'activate them again. They are not removed from the family.';
 
   static String activateTitle(String name) => 'Activate $name?';
 
   static const activateBody =
-      'They can sign in again. Old relationships, media, chats, and events '
-      'are not restored automatically — re-link relationships if needed.';
+      'They will become Active again and can sign in to this family.';
 
   static String treeRemoveTitle() => 'Remove from tree';
 
   static String treeRemoveBody(String name) =>
-      'Deactivate $name? They leave the active tree and are unlinked from '
-      'everyone. They no longer appear in chats, rooms, media, or events. '
-      'Only admins can do this. They stay in Members as Inactive and can be '
-      'activated again later (links are not restored automatically).';
+      'Remove $name? They will be completely removed from this family '
+      '(tree and Members), unlinked from everyone, and hidden from chats, '
+      'rooms, and media. Their login stays active so they can create their '
+      'own family or join another. This cannot be undone.';
+
+  static String deleteTitle(String name) => 'Delete $name from family?';
+
+  static const deleteBody =
+      'They will be completely removed from this family (Members and tree), '
+      'unlinked from everyone, and hidden from chats, rooms, and media. Their '
+      'login stays active so they can create their own family or join another. '
+      'This cannot be undone.';
 
   static String successMessage(
     dynamic data, {
@@ -36,9 +41,16 @@ class MemberStatusCopy {
       if (msg != null && msg.isNotEmpty) return msg;
     }
     return nextActive
-        ? '$name is active again and can sign in.'
-        : '$name was removed from the tree and unlinked from everyone. '
-            'They no longer appear in chats, rooms, or media.';
+        ? '$name is Active again and can sign in to this family.'
+        : '$name is now Inactive. They stay in Members but cannot sign in until activated again.';
+  }
+
+  static String deleteSuccessMessage(dynamic data, {required String name}) {
+    if (data is Map) {
+      final msg = data['message']?.toString().trim();
+      if (msg != null && msg.isNotEmpty) return msg;
+    }
+    return '$name was removed from this family. They can create or join another family.';
   }
 
   /// Friendlier chat errors when peer was soft-removed (404 / inactive).

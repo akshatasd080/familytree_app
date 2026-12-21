@@ -317,11 +317,24 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
           },
         });
       } else if (_existingMemberId != null) {
+        if (_isAlive && _dob.isEmpty) {
+          setState(() {
+            _error = 'Date of birth is required for a living person.';
+            _submitting = false;
+          });
+          return;
+        }
         await api.linkFamilyRelationship(widget.familyId, {
           'memberId': _existingMemberId,
           'relatedMemberId': anchorId,
           'relationshipType': _relationship,
         });
+      } else if (_isAlive && _dob.isEmpty) {
+        setState(() {
+          _error = 'Date of birth is required for a living person.';
+          _submitting = false;
+        });
+        return;
       } else if (_isAlive && _isMinor && !_withMobile) {
         if (_name.text.trim().isEmpty) {
           setState(() {
@@ -535,9 +548,13 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
                       ),
                       const SizedBox(height: 8),
                       InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'Date of birth',
-                          suffixIcon: Icon(Icons.calendar_today, size: 18),
+                        decoration: InputDecoration(
+                          labelText: _isAlive
+                              ? (_age != null
+                                  ? 'Date of birth * · $_age'
+                                  : 'Date of birth *')
+                              : 'Date of birth',
+                          suffixIcon: const Icon(Icons.calendar_today, size: 18),
                         ),
                         child: InkWell(
                           onTap: () async {
@@ -753,7 +770,9 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
             SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: _submitting ? null : _submit,
+                onPressed: _submitting || (_isAlive && _dob.isEmpty)
+                    ? null
+                    : _submit,
                 child: _submitting
                     ? const SizedBox(
                         width: 18,

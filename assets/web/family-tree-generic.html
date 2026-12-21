@@ -82,7 +82,7 @@ text{fill:var(--fg);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-
 <h1 id="title">Family tree</h1><span id="count"></span>
 <input id="q" type="search" placeholder="Search a name" aria-label="Search a name" list="names"><datalist id="names"></datalist>
 <button id="vt" aria-pressed="true">Tree</button><button id="vc" aria-pressed="false">Circle</button>
-<button id="play">▶ Play</button><button id="read">Go to start</button><button id="fit">Whole tree</button><button id="unfocus" hidden>Show full tree</button><label id="sz">Size <input id="size" type="range" min="5" max="200" value="100"><output id="pct"></output></label><button id="opts">Hide options</button>
+<button id="play">▶ Play</button><button id="read">Go to start</button><button id="fit">Whole tree</button><button id="unfocus" hidden>Show full tree</button><button id="zi" aria-label="Zoom in">+</button><button id="zo" aria-label="Zoom out">−</button><label id="sz">Size <input id="size" type="range" min="5" max="200" value="100"><output id="pct"></output></label><button id="opts">Hide options</button>
 </header>
 <div id="look"><span>Theme</span><div id="skins"></div><span>Background</span><div id="bgs"></div></div>
 <div id="genbar"><span>Generations</span><div id="gens"></div><button id="gall">All</button><button id="gnone">None</button><span id="showing" aria-live="polite"></span></div>
@@ -104,7 +104,7 @@ row.push(c);rows.push(row);const f=rows.filter(r=>r.some(v=>v.trim()));if(f.leng
 const h=f[0].map(v=>v.replace(/^﻿/,"").trim().toLowerCase()),at=k=>h.indexOf(k);
 if(at("id")<0||at("name")<0||at("parent_id")<0)throw"The first row needs the columns id, name, parent_id.";
 return f.slice(1).map(r=>{const v=k=>(r[at(k)]||"").trim();return{id:v("id"),name:v("name"),parent:v("parent_id"),spouse:at("spouse")<0?"":v("spouse")}})}
-let people,by,roots,pos,sel=null,fcs=null,fset=null,view="tree",T={x:0,y:0,k:1};
+let people,by,roots,pos,sel=null,fcs=null,fset=null,view="tree",T={x:0,y:0,k:1},centerRoot=null;
 // focus mode: clicking a person shows only their own family (ancestor line + all descendants)
 function setFocus(p){fcs=p;fset=null;if(!p)return;fset=new Set();for(let q=p;q;q=by.get(q.parent))fset.add(q.id);const add=q=>{fset.add(q.id);q.kids.forEach(add)};add(p)}
 function showFocus(){const b=$("unfocus");b.hidden=!fcs;if(fcs)b.textContent="✕ Show full tree · "+fcs.name;else if(window.parent!==window)window.parent.postMessage({type:"parivaar-cleared"},"*")}
@@ -118,13 +118,14 @@ let cols=[];
 function layout(){let leaf=0;vis=[];
 cols=[...new Set(people.filter(p=>!fset||fset.has(p.id)).map(p=>p.depth))].sort((a,b)=>a-b).filter(d=>!off.has(d));
 const top=roots.filter(r=>!fset||fset.has(r.id)).flatMap(r=>off.has(r.depth)?vkids(r):[r]);
+centerRoot=top[0]||null;
 const slot=p=>{vis.push(p);const c=vkids(p);p.s=c.length?(c.map(slot),view=="tree"?c[0].s:(c[0].s+c.at(-1).s)/2):leaf++;return p.s};top.forEach(slot);
 if(view=="tree"){const merge=list=>{const acc=new Map(),offs=[];let prev=-1;for(const sh of list){let o=prev+1;for(const [c,[lo]] of sh)if(acc.has(c))o=Math.max(o,acc.get(c)[1]+1-lo);
 for(const [c,[lo,hi]] of sh){const a=acc.get(c);acc.set(c,a?[Math.min(a[0],lo+o),Math.max(a[1],hi+o)]:[lo+o,hi+o])}offs.push(o);prev=o}return[acc,offs]};
 const shape=p=>{const kids=vkids(p),[acc,offs]=merge(kids.map(shape));kids.forEach((c,i)=>c.off=offs[i]);acc.set(cols.indexOf(p.depth),[0,0]);return acc};
 const offs=merge(top.map(shape))[1],set=(p,r)=>{p.s=r;vkids(p).forEach(c=>set(c,r+c.off))};top.forEach((p,i)=>set(p,offs[i]))}
 const one=top.length>1?1:0,lab=Math.max(0,...vis.filter(p=>vkids(p).length).map(p=>((p.spouse?p.name.length+p.spouse.length+3:p.name.length)*8.2)+(p.photo?44:32))),ring=Math.max(120,lab,leaf*22/(2*Math.PI)/Math.max(cols.length-1+one,1));
-for(const p of vis){const col=cols.indexOf(p.depth);if(view=="tree"){p.x=col*W;p.y=(p.s+1)*42+6}else{p.a=p.s/leaf*2*Math.PI;p.r=(col+one)*ring;p.x=p.r*Math.cos(p.a);p.y=p.r*Math.sin(p.a)}}}
+for(const p of vis){const col=cols.indexOf(p.depth);if(view=="tree"){p.x=col*W;p.y=(p.s+1)*42+6}else if(p===centerRoot){p.a=0;p.r=0;p.x=0;p.y=0}else{p.a=p.s/leaf*2*Math.PI;p.r=(col+one)*ring;p.x=p.r*Math.cos(p.a);p.y=p.r*Math.sin(p.a)}}}
 const el=(t,a,par)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);par.appendChild(e);return e};
 const W=246,CW=202,shown=p=>p.shut?[]:fset?p.kids.filter(c=>fset.has(c.id)):p.kids,count=p=>p.kids.reduce((n,c)=>n+1+count(c),0);let vis=[];
 function line(){const s=new Set();for(let p=sel;p;p=by.get(p.parent))s.add(p.id);return s}
@@ -145,13 +146,13 @@ const gap=ph?21:10,deg=p.a*180/Math.PI,flip=deg>90&&deg<270;el("text",p.r?{x:fli
 function bounds(){if(view!="tree"||!vis.length)return g.getBBox();const c=g.firstChild.getBBox();return{x:0,y:-55,width:Math.max(c.x+c.width,(cols.length-1)*W+CW+12),height:Math.max(c.y+c.height,20)+55}}
 const apply=()=>{if(view=="tree"&&vis.length){const b=bounds(),px=16,py=8+55*T.k;T.x=Math.min(T.x,px);if(b.width*T.k+32<=svg.clientWidth)T.x=px;T.y=Math.min(T.y,py);const dy=(py-T.y)/T.k,[,pin,lead]=g.children;pin.setAttribute("transform",`translate(0 ${dy})`);lead.setAttribute("transform",`translate(${(px-T.x)/T.k} ${dy})`)}g.setAttribute("transform",`translate(${T.x} ${T.y}) scale(${T.k})`);$("size").value=Math.round(T.k*100);$("pct").textContent=Math.round(T.k*100)+"%";sync()};
 function sync(){const b=bounds(),max=Math.ceil(b.width*T.k+32-svg.clientWidth),show=max>0;$("hbar").hidden=!show;if(show){$("hs").max=max;$("hs").value=16-(T.x+b.x*T.k)}}
-function fit(){const b=bounds(),w=svg.clientWidth,h=svg.clientHeight;if(!b.width||!b.height)return;T.k=Math.min((w-16)/b.width,(h-16)/b.height,1.4);T.x=(w-b.width*T.k)/2-b.x*T.k;T.y=(h-b.height*T.k)/2-b.y*T.k;apply()}
+function fit(){const b=bounds(),w=svg.clientWidth,h=svg.clientHeight;if(!b.width||!b.height)return;T.k=Math.min((w-16)/b.width,(h-16)/b.height,1.4);if(view=="circle"&&centerRoot){T.x=w/2-centerRoot.x*T.k;T.y=h/2-centerRoot.y*T.k}else{T.x=(w-b.width*T.k)/2-b.x*T.k;T.y=(h-b.height*T.k)/2-b.y*T.k}apply()}
 let whole=true;
 function home(){if(view!="tree"||whole)return fit();const b=bounds(),w=svg.clientWidth;if(!b.width)return;T.k=w<700?.85:1;T.x=Math.max(16,(w-b.width*T.k)/2)-b.x*T.k;T.y=14-b.y*T.k;apply()}
-function zoom(f,cx=svg.clientWidth/2,cy=svg.clientHeight/2){whole=false;const k=Math.min(4,Math.max(.05,T.k*f));T.x=cx-(cx-T.x)*k/T.k;T.y=cy-(cy-T.y)*k/T.k;T.k=k;apply()}
+function zoom(f,cx=svg.clientWidth/2,cy=svg.clientHeight/2){whole=false;const k=Math.min(4,Math.max(.05,T.k*f));if(view=="circle"&&centerRoot){cx=svg.clientWidth/2;cy=svg.clientHeight/2}T.x=cx-(cx-T.x)*k/T.k;T.y=cy-(cy-T.y)*k/T.k;T.k=k;apply()}
 function select(p,center){if(fset&&!fset.has(p.id)){setFocus(null);showFocus()}sel=p;if(off.delete(p.depth))chips();for(let q=by.get(p.parent);q;q=by.get(q.parent))q.shut=false;draw();const path=[];for(let q=p;q;q=by.get(q.parent))path.unshift(q.name);
 $("info").textContent=`${p.name}${p.spouse?" (spouse: "+p.spouse+")":""}. Generation ${p.depth+1}, children: ${p.kids.length}. Line: ${path.join(" › ")}`;
-notify(p);if(center){whole=false;T.k=Math.max(T.k,1);T.x=svg.clientWidth/2-p.x*T.k;T.y=svg.clientHeight/2-p.y*T.k;apply()}}
+notify(p);if(center){whole=false;T.k=Math.max(T.k,1);const c=view=="circle"&&centerRoot?centerRoot:p;T.x=svg.clientWidth/2-c.x*T.k;T.y=svg.clientHeight/2-c.y*T.k;apply()}}
 const STEP=1300;
 // root first, then each line grows from parent to child and the person is added at its end
 function play(){const hi=getComputedStyle(document.documentElement).getPropertyValue("--hi").trim(),at=new Map(),cols_=new Map();
@@ -178,7 +179,7 @@ const P=new Map();let moved=0;
 svg.addEventListener("pointerdown",e=>{P.set(e.pointerId,[e.clientX,e.clientY]);if(P.size==1)moved=0});
 addEventListener("pointermove",e=>{const o=P.get(e.pointerId);if(!o)return;const n=[e.clientX,e.clientY],other=[...P].find(([i])=>i!=e.pointerId);
 if(other){const q=other[1],r=svg.getBoundingClientRect();zoom(Math.hypot(n[0]-q[0],n[1]-q[1])/(Math.hypot(o[0]-q[0],o[1]-q[1])||1),(n[0]+q[0])/2-r.left,(n[1]+q[1])/2-r.top);moved=9}
-else{T.x+=n[0]-o[0];T.y+=n[1]-o[1];moved+=Math.abs(n[0]-o[0])+Math.abs(n[1]-o[1]);apply()}P.set(e.pointerId,n)});
+else if(view!="circle"){T.x+=n[0]-o[0];T.y+=n[1]-o[1];moved+=Math.abs(n[0]-o[0])+Math.abs(n[1]-o[1]);apply()}P.set(e.pointerId,n)});
 for(const t of["pointerup","pointercancel"])addEventListener(t,e=>P.delete(e.pointerId));
 svg.addEventListener("click",e=>{const n=e.target.closest(".n");if(!n||moved>=6)return;const p=by.get(n.dataset.id);
 if(e.target.closest(".fold")){const x=p.x,y=p.y;p.shut=!p.shut;draw();T.x+=(x-p.x)*T.k;T.y+=(y-p.y)*T.k;apply()}else if(view=="circle"){select(p)}
@@ -190,6 +191,8 @@ $("q").addEventListener("change",()=>{const v=$("q").value.trim().toLowerCase();
 for(const[id,v]of[["vt","tree"],["vc","circle"]])$(id).onclick=()=>{view=v;setFocus(null);showFocus();$("vt").setAttribute("aria-pressed",v=="tree");$("vc").setAttribute("aria-pressed",v=="circle");draw();home()};
 $("fit").onclick=()=>{setFocus(null);showFocus();people.forEach(p=>p.shut=false);$("look").hidden=$("genbar").hidden=true;$("opts").textContent="Show options";off.clear();whole=true;redo()};
 $("size").oninput=()=>zoom($("size").value/100/T.k,16,14);
+$("zi").onclick=()=>zoom(1.15);
+$("zo").onclick=()=>zoom(1/1.15);
 $("play").onclick=()=>{setFocus(null);showFocus();people.forEach(p=>p.shut=false);off.clear();whole=true;redo();play()};
 $("read").onclick=()=>{whole=false;home()};
 const across=v=>{T.x=16-v-bounds().x*T.k;apply()};

@@ -131,7 +131,7 @@ class _TreeMemberProfileSheet extends StatefulWidget {
 }
 
 class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
-  String _tab = 'family';
+  String _tab = 'about';
   bool _photosLoading = false;
   List<Map<String, dynamic>> _photos = const [];
   late FamilyMember _member;
@@ -542,6 +542,28 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
     final educationText = (enriched['education'] ?? '').toString().trim();
     final occupation = (enriched['occupation'] ?? '').toString().trim();
     final workplace = (enriched['workplace'] ?? '').toString().trim();
+    final about = (enriched['about'] ??
+            _member.profileInfo['about'] ??
+            '')
+        .toString()
+        .trim();
+    final genderRaw = (_member.gender ?? enriched['gender'] ?? '')
+        .toString()
+        .trim();
+    final genderLabel = genderRaw.isEmpty
+        ? ''
+        : '${genderRaw[0].toUpperCase()}${genderRaw.substring(1).toLowerCase()}';
+    final age = () {
+      final dt = DateTime.tryParse(dob);
+      if (dt == null) return null;
+      final now = DateTime.now();
+      var years = now.year - dt.year;
+      if (now.month < dt.month ||
+          (now.month == dt.month && now.day < dt.day)) {
+        years -= 1;
+      }
+      return years >= 0 ? years : null;
+    }();
     final kin = _kin;
     final kinRows = kin.entries.where((e) => e.value.isNotEmpty).toList();
     final canAdmin = widget.isAdmin &&
@@ -706,23 +728,118 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                                   ],
                                 ),
                                 const SizedBox(height: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFECFDF5),
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Text(
-                                    _roleLabel,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF047857),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFECFDF5),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        _roleLabel,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF047857),
+                                        ),
+                                      ),
                                     ),
-                                  ),
+                                    if (!_member.isAlive)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF1E293B),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                        ),
+                                        child: const Text(
+                                          'Memorial',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFECFDF5),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          border: Border.all(
+                                            color: const Color(0xFFD1FAE5),
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          'Living',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF065F46),
+                                          ),
+                                        ),
+                                      ),
+                                    if (genderLabel.isNotEmpty)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF0F9FF),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          border: Border.all(
+                                            color: const Color(0xFFE0F2FE),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          genderLabel,
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF0369A1),
+                                          ),
+                                        ),
+                                      ),
+                                    if (age != null && !dobPrivate)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF8FAFC),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          border: Border.all(
+                                            color: const Color(0xFFE2E8F0),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          '$age yrs',
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF475569),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -854,6 +971,11 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                           children: [
                             for (final tab in [
                               (
+                                'about',
+                                'About Me',
+                                Icons.chat_bubble_outline,
+                              ),
+                              (
                                 'family',
                                 kinRows.isEmpty
                                     ? 'Family'
@@ -915,6 +1037,7 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
                           border: Border.all(color: AppTheme.borderSoft),
                         ),
                         child: _buildTabBody(
+                          about: about,
                           educations: educations,
                           educationText: educationText,
                           educationPrivate: educationPrivate,
@@ -1040,6 +1163,7 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
   }
 
   Widget _buildTabBody({
+    required String about,
     required List<Map<String, dynamic>> educations,
     required String educationText,
     required bool educationPrivate,
@@ -1053,6 +1177,22 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
     required bool canEdit,
   }) {
     switch (_tab) {
+      case 'about':
+        if (about.isEmpty) {
+          return const _EmptyTab(
+            icon: Icons.chat_bubble_outline,
+            message: 'No About Me added',
+            hint: 'This member has not added a personal introduction yet.',
+          );
+        }
+        return Text(
+          about,
+          style: AppTheme.body(
+            size: 13,
+            color: AppTheme.ink,
+            height: 1.5,
+          ),
+        );
       case 'family':
         if (kinRows.isEmpty) {
           return const _EmptyTab(

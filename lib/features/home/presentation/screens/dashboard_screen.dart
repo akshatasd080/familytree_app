@@ -7,6 +7,7 @@ import '../../../../app/router.dart';
 import '../../../../app/theme.dart';
 import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/utils/media_url.dart';
+import '../../../../core/utils/phone_utils.dart';
 import '../../../../core/widgets/ft_widgets.dart';
 import '../../../../core/widgets/responsive.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
@@ -36,6 +37,16 @@ class _DashboardScreenState extends State<DashboardScreen>
   bool _loading = true;
   String? _error;
 
+  final _createName = TextEditingController();
+  String _createGender = '';
+  bool _createBusy = false;
+  final _familyQuery = TextEditingController();
+  final _joinMessage = TextEditingController();
+  List<Map<String, dynamic>> _familyResults = const [];
+  Map<String, dynamic>? _selectedJoinFamily;
+  bool _searchBusy = false;
+  bool _joinBusy = false;
+
   @override
   void initState() {
     super.initState();
@@ -48,6 +59,9 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   void dispose() {
     stopWatchingFamilyId();
+    _createName.dispose();
+    _familyQuery.dispose();
+    _joinMessage.dispose();
     super.dispose();
   }
 
@@ -156,6 +170,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           _upcomingEventCount = 0;
         }
       } else {
+        _members = const [];
         _recentPosts = const [];
         _photoCount = 0;
         _generationCount = 0;
@@ -261,6 +276,336 @@ class _DashboardScreenState extends State<DashboardScreen>
       if (when != null && when.year == from.year) count += 1;
     }
     return count;
+  }
+
+  Future<void> _openCreateFamily() async {
+    _createName.clear();
+    _createGender = '';
+    _createBusy = false;
+    final created = await showDialog<bool>(
+      context: context,
+      barrierDismissible: !_createBusy,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialog) {
+            return AlertDialog(
+              title: const Text('Create your family'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Start a new family tree. You will be the family admin.',
+                      style: AppTheme.body(size: 13, color: AppTheme.muted),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _createName,
+                      maxLength: 120,
+                      enabled: !_createBusy,
+                      decoration: const InputDecoration(
+                        labelText: 'Family name',
+                        hintText: 'e.g. Sharma Family',
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(_createGender),
+                      initialValue: _createGender.isEmpty ? null : _createGender,
+                      decoration: const InputDecoration(
+                        labelText: 'Your gender (optional)',
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'male', child: Text('Male')),
+                        DropdownMenuItem(value: 'female', child: Text('Female')),
+                        DropdownMenuItem(value: 'other', child: Text('Other')),
+                      ],
+                      onChanged: _createBusy
+                          ? null
+                          : (v) => setDialog(() => _createGender = v ?? ''),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: _createBusy ? null : () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: _createBusy
+                      ? null
+                      : () async {
+                          final familyName = _createName.text.trim();
+                          if (familyName.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Enter a family name')),
+                            );
+                            return;
+                          }
+                          setDialog(() => _createBusy = true);
+                          try {
+                            final res = await context
+                                .read<FamilyApiService>()
+                                .createMyFamily({
+                              'familyName': familyName,
+                              if (_createGender.isNotEmpty)
+                                'gender': _createGender,
+                            });
+                            if (!ctx.mounted) return;
+                            Navigator.pop(ctx, true);
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  (res.data is Map
+                                          ? (res.data as Map)['message']
+                                          : null)
+                                      ?.toString() ??
+                                      'Family created',
+                                ),
+                              ),
+                            );
+                          } catch (e) {
+                            if (!mounted) return;
+                            setDialog(() => _createBusy = false);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('$e')),
+                            );
+                          }
+                        },
+                  child: Text(_createBusy ? 'Creating…' : 'Create family'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (created == true && mounted) {
+      await _load();
+      if (mounted) context.openShell('/family/tree');
+    }
+  }
+
+  Future<void> _openJoinFamily() async {
+    _familyQuery.clear();
+    _joinMessage.clear();
+    _familyResults = const [];
+    _selectedJoinFamily = null;
+    _searchBusy = false;
+    _joinBusy = false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialog) {
+            Future<void> search() async {
+              final q = _familyQuery.text.trim();
+              if (q.length < 2) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Type at least 2 characters')),
+                );
+                return;
+              }
+              setDialog(() => _searchBusy = true);
+              try {
+                final res =
+                    await context.read<FamilyApiService>().searchFamilies(q);
+                final data = res.data is Map
+                    ? Map<String, dynamic>.from(res.data as Map)
+                    : <String, dynamic>{};
+                final list = (data['families'] is List)
+                    ? (data['families'] as List)
+                        .whereType<Map>()
+                        .map((e) => Map<String, dynamic>.from(e))
+                        .toList()
+                    : <Map<String, dynamic>>[];
+                setDialog(() {
+                  _familyResults = list;
+                  _searchBusy = false;
+                });
+                if (list.isEmpty && mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('No families found')),
+                  );
+                }
+              } catch (e) {
+                setDialog(() => _searchBusy = false);
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('$e')),
+                );
+              }
+            }
+
+            Future<void> send() async {
+              if (_selectedJoinFamily == null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Select a family first')),
+                );
+                return;
+              }
+              final auth = context.read<AuthProvider>();
+              final phone = normalizeLoginIdentifier(auth.user?.phone ?? '')
+                  .replaceAll(RegExp(r'\D'), '');
+              if (!RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Add a valid mobile number on your profile before requesting to join.',
+                    ),
+                  ),
+                );
+                return;
+              }
+              setDialog(() => _joinBusy = true);
+              try {
+                final email = (auth.user?.email ?? '').trim();
+                final res = await context
+                    .read<FamilyApiService>()
+                    .createFamilyJoinRequest(
+                      fields: {
+                        'familyId': _selectedJoinFamily!['id'],
+                        'name': (auth.user?.name ?? 'Member').trim(),
+                        'phone': phone,
+                        if (email.isNotEmpty &&
+                            !email.endsWith('@phone.familytree.local'))
+                          'email': email,
+                        if (_joinMessage.text.trim().isNotEmpty)
+                          'message': _joinMessage.text.trim(),
+                      },
+                    );
+                if (!ctx.mounted) return;
+                Navigator.pop(ctx);
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      (res.data is Map
+                              ? (res.data as Map)['message']
+                              : null)
+                          ?.toString() ??
+                          'Join request sent',
+                    ),
+                  ),
+                );
+              } catch (e) {
+                setDialog(() => _joinBusy = false);
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('$e')),
+                );
+              }
+            }
+
+            return AlertDialog(
+              title: const Text('Join another family'),
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Search for a family and send a join request. An admin must approve it.',
+                        style: AppTheme.body(size: 13, color: AppTheme.muted),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _familyQuery,
+                              enabled: !_searchBusy && !_joinBusy,
+                              decoration: const InputDecoration(
+                                labelText: 'Search families',
+                                hintText: 'Family name',
+                              ),
+                              onSubmitted: (_) => search(),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filledTonal(
+                            onPressed: _searchBusy || _joinBusy ? null : search,
+                            icon: _searchBusy
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.search),
+                          ),
+                        ],
+                      ),
+                      if (_familyResults.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 160),
+                          child: ListView.builder(
+                            shrinkWrap: true,
+                            itemCount: _familyResults.length,
+                            itemBuilder: (_, i) {
+                              final f = _familyResults[i];
+                              final active = '${_selectedJoinFamily?['id']}' ==
+                                  '${f['id']}';
+                              return ListTile(
+                                dense: true,
+                                selected: active,
+                                title: Text(f['name']?.toString() ?? 'Family'),
+                                subtitle: (f['hometown'] ?? '')
+                                        .toString()
+                                        .trim()
+                                        .isEmpty
+                                    ? null
+                                    : Text(f['hometown'].toString()),
+                                onTap: _joinBusy
+                                    ? null
+                                    : () => setDialog(
+                                          () => _selectedJoinFamily = f,
+                                        ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _joinMessage,
+                        enabled: !_joinBusy,
+                        maxLines: 2,
+                        maxLength: 500,
+                        decoration: const InputDecoration(
+                          labelText: 'Message (optional)',
+                          hintText: 'Say who you are or how you are related…',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: _joinBusy ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: _joinBusy || _selectedJoinFamily == null
+                      ? null
+                      : send,
+                  child: Text(_joinBusy ? 'Sending…' : 'Send request'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
   }
 
   Future<void> _handleInvite(String id, {required bool accept}) async {
@@ -458,6 +803,12 @@ class _DashboardScreenState extends State<DashboardScreen>
                             _WelcomeHero(
                               userName: fullName,
                               polaroidUrl: userAvatar,
+                              subtitle: family?.description?.trim().isNotEmpty ==
+                                      true
+                                  ? family!.description!.trim()
+                                  : (!_loading && family == null)
+                                      ? 'You are not in a family yet — create one or join another.'
+                                      : '“Family is not an important thing, it’s everything.”',
                             ),
                             if (_invites.isNotEmpty) ...[
                               const SizedBox(height: 14),
@@ -470,33 +821,42 @@ class _DashboardScreenState extends State<DashboardScreen>
                                     _handleInvite(id, accept: false),
                               ),
                             ],
-                            const SizedBox(height: 16),
-                            _DashboardStatsRow(
-                              loading: _loading,
-                              members: _members.length,
-                              generations: _generationCount,
-                              photos: _photoCount,
-                              upcomingEvents: _upcomingEventCount,
-                            ),
-                            const SizedBox(height: 16),
-                            _QuickActionsGrid(
-                              onTree: () => context.openShell('/family/tree'),
-                              onFeed: () => context.openShell('/family/media'),
-                              onChat: () => context.openShell('/family/chat'),
-                              onEvents: () =>
-                                  context.openShell('/family/events'),
-                              onMap: () => context.openShell('/family/map'),
-                              onProfile: () =>
-                                  context.openShell('/family/profile'),
-                              chatBadge: _unreadChats,
-                            ),
-                            if (_recentPosts.isNotEmpty) ...[
-                              const SizedBox(height: 18),
-                              _LatestFromFamily(
-                                posts: _recentPosts,
-                                onOpenFeed: () =>
-                                    context.openShell('/family/media'),
+                            if (!_loading && family == null) ...[
+                              const SizedBox(height: 16),
+                              _NoFamilyCard(
+                                onCreate: _openCreateFamily,
+                                onJoin: _openJoinFamily,
                               ),
+                            ],
+                            if (_loading || family != null) ...[
+                              const SizedBox(height: 16),
+                              _DashboardStatsRow(
+                                loading: _loading,
+                                members: _members.length,
+                                generations: _generationCount,
+                                photos: _photoCount,
+                                upcomingEvents: _upcomingEventCount,
+                              ),
+                              const SizedBox(height: 16),
+                              _QuickActionsGrid(
+                                onTree: () => context.openShell('/family/tree'),
+                                onFeed: () => context.openShell('/family/media'),
+                                onChat: () => context.openShell('/family/chat'),
+                                onEvents: () =>
+                                    context.openShell('/family/events'),
+                                onMap: () => context.openShell('/family/map'),
+                                onProfile: () =>
+                                    context.openShell('/family/profile'),
+                                chatBadge: _unreadChats,
+                              ),
+                              if (_recentPosts.isNotEmpty) ...[
+                                const SizedBox(height: 18),
+                                _LatestFromFamily(
+                                  posts: _recentPosts,
+                                  onOpenFeed: () =>
+                                      context.openShell('/family/media'),
+                                ),
+                              ],
                             ],
                           ],
                         ),
@@ -504,28 +864,111 @@ class _DashboardScreenState extends State<DashboardScreen>
               ),
             ],
           ),
-          Positioned(
-            right: 18,
-            bottom: 18 + MediaQuery.paddingOf(context).bottom,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                FloatingActionButton(
-                  heroTag: 'dashboard-chat-fab',
-                  tooltip: 'Chat',
-                  onPressed: () => context.openShell('/family/chat'),
-                  backgroundColor: AppTheme.forest,
-                  foregroundColor: Colors.white,
-                  elevation: 6,
-                  child: const Icon(Icons.chat_bubble_rounded),
-                ),
-                if (_unreadChats > 0)
-                  Positioned(
-                    right: -2,
-                    top: -2,
-                    child: FtCountBadge(count: _unreadChats, compact: true),
+          if (family != null)
+            Positioned(
+              right: 18,
+              bottom: 18 + MediaQuery.paddingOf(context).bottom,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  FloatingActionButton(
+                    heroTag: 'dashboard-chat-fab',
+                    tooltip: 'Chat',
+                    onPressed: () => context.openShell('/family/chat'),
+                    backgroundColor: AppTheme.forest,
+                    foregroundColor: Colors.white,
+                    elevation: 6,
+                    child: const Icon(Icons.chat_bubble_rounded),
                   ),
-              ],
+                  if (_unreadChats > 0)
+                    Positioned(
+                      right: -2,
+                      top: -2,
+                      child: FtCountBadge(count: _unreadChats, compact: true),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NoFamilyCard extends StatelessWidget {
+  const _NoFamilyCard({
+    required this.onCreate,
+    required this.onJoin,
+  });
+
+  final VoidCallback onCreate;
+  final VoidCallback onJoin;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFA7F3D0)),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFFECFDF5),
+            Colors.white,
+            Color(0xFFF0F9FF),
+          ],
+        ),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: const Color(0xFFD1FAE5),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: const Icon(Icons.park_rounded, color: Color(0xFF047857)),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Start your family journey',
+            style: AppTheme.display(size: 18),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'You were removed from a family, or you are not part of one yet. Create your own tree, or request to join another family.',
+            style: AppTheme.body(size: 13, color: AppTheme.muted),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF047857),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: onCreate,
+              icon: const Icon(Icons.park_rounded, size: 18),
+              label: const Text('Create your family'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF065F46),
+                side: const BorderSide(color: Color(0xFF6EE7B7)),
+              ),
+              onPressed: onJoin,
+              icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+              label: const Text('Join another family'),
             ),
           ),
         ],
@@ -538,10 +981,12 @@ class _WelcomeHero extends StatelessWidget {
   const _WelcomeHero({
     required this.userName,
     this.polaroidUrl,
+    this.subtitle,
   });
 
   final String userName;
   final String? polaroidUrl;
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
@@ -626,7 +1071,8 @@ class _WelcomeHero extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '“Family is not an important thing, it’s everything.”',
+                        subtitle ??
+                            '“Family is not an important thing, it’s everything.”',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: AppTheme.body(

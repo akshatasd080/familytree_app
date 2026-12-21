@@ -529,9 +529,7 @@ class _MemberPreviewSheet extends StatelessWidget {
                                       content: Text(
                                         nextActive
                                             ? MemberStatusCopy.activateBody
-                                            : MemberStatusCopy.deactivateBody(
-                                                member.name,
-                                              ),
+                                            : MemberStatusCopy.deactivateBody,
                                       ),
                                       actions: [
                                         TextButton(
@@ -548,7 +546,7 @@ class _MemberPreviewSheet extends StatelessWidget {
                                           onPressed: () =>
                                               Navigator.pop(ctx, true),
                                           child: Text(
-                                            nextActive ? 'Activate' : 'Remove',
+                                            nextActive ? 'Activate' : 'Deactivate',
                                           ),
                                         ),
                                       ],
@@ -609,13 +607,90 @@ class _MemberPreviewSheet extends StatelessWidget {
                                 ),
                                 label: Text(
                                   member.isMembershipActive
-                                      ? 'Remove'
+                                      ? 'Deactivate'
                                       : 'Activate',
                                 ),
                               ),
                             ),
                           ],
                         ),
+                        if (!isSelf) ...[
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFFBE123C),
+                                side: const BorderSide(
+                                  color: Color(0xFFFDA4AF),
+                                ),
+                              ),
+                              onPressed: () async {
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: Text(
+                                      MemberStatusCopy.deleteTitle(member.name),
+                                    ),
+                                    content: const Text(
+                                      MemberStatusCopy.deleteBody,
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, false),
+                                        child: const Text('Cancel'),
+                                      ),
+                                      FilledButton(
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor:
+                                              const Color(0xFFBE123C),
+                                        ),
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, true),
+                                        child: const Text('Delete from family'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (ok != true || !context.mounted) return;
+                                try {
+                                  final res = await context
+                                      .read<FamilyApiService>()
+                                      .removeFamilyMember(familyId, member.id);
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        MemberStatusCopy.deleteSuccessMessage(
+                                          res.data,
+                                          name: member.name,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                  try {
+                                    final session = context
+                                        .read<FamilySessionProvider>();
+                                    await context
+                                        .read<FamilyChatUnreadProvider>()
+                                        .refresh(families: session.families);
+                                  } catch (_) {}
+                                  if (!context.mounted) return;
+                                  Navigator.pop(context);
+                                  await onChanged();
+                                } catch (e) {
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('$e')),
+                                  );
+                                }
+                              },
+                              icon: const Icon(Icons.delete_outline, size: 18),
+                              label: const Text('Delete from family'),
+                            ),
+                          ),
+                        ],
                       ],
                     ],
                   ),

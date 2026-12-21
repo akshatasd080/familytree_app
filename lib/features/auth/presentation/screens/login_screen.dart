@@ -164,7 +164,7 @@ class _LoginScreenState extends State<LoginScreen> {
             email: _email.text,
             password: password,
           );
-      if (mounted) context.go('/family/media');
+      if (mounted) context.go('/dashboard');
     } on ApiException catch (e) {
       setState(() {
         _inactive = e.isInactiveBlock;
@@ -1063,12 +1063,60 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ] else ...[
                 const SizedBox(height: 10),
+                if (_lookupResult!['isRegistered'] != true &&
+                    _lookupResult!['canCreateFamily'] == true) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFECFDF5),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFA7F3D0)),
+                    ),
+                    child: Text(
+                      'No account found for this ${(_lookupResult!['contactMethod'] ?? '') == 'phone' ? 'mobile number' : 'email'}. You can create your own family tree now.',
+                      style: AppTheme.body(
+                        size: 12,
+                        color: const Color(0xFF065F46),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 if (_lookupResult!['canCreateFamily'] == true)
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton(
-                      onPressed: () => context.go('/family/register'),
-                      child: const Text('Create your family'),
+                      onPressed: () {
+                        if (_lookupResult!['isRegistered'] == true) {
+                          final loginId =
+                              (_lookupResult!['contactMethod'] ?? '') == 'phone'
+                                  ? (_lookupResult!['phone'] ??
+                                          _checkPhone.text)
+                                      .toString()
+                                  : (_lookupResult!['email'] ??
+                                          _checkEmail.text)
+                                      .toString();
+                          setState(() {
+                            _email.text = loginId;
+                            _tab = 1;
+                          });
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Sign in, then create your own family from Home.',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+                        context.go('/family/register');
+                      },
+                      child: Text(
+                        _lookupResult!['isRegistered'] == true
+                            ? 'Sign in & create family'
+                            : 'Create your family',
+                      ),
                     ),
                   ),
                 if (_lookupResult!['canRequestJoin'] == true) ...[

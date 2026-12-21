@@ -704,25 +704,15 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
                                       ),
                                     ),
                                     if (dayEvents.isNotEmpty)
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          for (final e
-                                              in dayEvents.take(3))
-                                            Container(
-                                              width: 5,
-                                              height: 5,
-                                              margin:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 1,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: _kindColor(_kind(e)),
-                                                shape: BoxShape.circle,
-                                              ),
-                                            ),
-                                        ],
+                                      Text(
+                                        '${dayEvents.length}',
+                                        style: AppTheme.body(
+                                          size: 8,
+                                          weight: FontWeight.w700,
+                                          color: selected
+                                              ? AppTheme.forest
+                                              : const Color(0xFF047857),
+                                        ),
                                       ),
                                   ],
                                 ),

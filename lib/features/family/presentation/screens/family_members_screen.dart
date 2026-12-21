@@ -219,6 +219,8 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Invitation rejected')),
       );
+      // Full refresh so provisional tree membership is cleared from this session
+      await context.read<FamilySessionProvider>().loadMine();
       await _load();
     } catch (e) {
       if (!mounted) return;
@@ -303,7 +305,7 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
         content: Text(
           nextActive
               ? MemberStatusCopy.activateBody
-              : MemberStatusCopy.deactivateBody(member.name),
+              : MemberStatusCopy.deactivateBody,
         ),
         actions: [
           TextButton(
@@ -315,7 +317,7 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
                 ? null
                 : FilledButton.styleFrom(backgroundColor: Colors.redAccent),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(nextActive ? 'Activate' : 'Remove'),
+            child: Text(nextActive ? 'Activate' : 'Deactivate'),
           ),
         ],
       ),
@@ -342,6 +344,63 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
                   onPressed: () => context.openShell('/family/relationship'),
                 )
               : null,
+        ),
+      );
+      await _refreshSurfacesAfterStatusChange();
+      if (!mounted) return;
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e')),
+      );
+    }
+  }
+
+  Future<void> _removeFromFamily(FamilyMember member) async {
+    final familyId = context.read<FamilySessionProvider>().familyId;
+    final meId = context.read<AuthProvider>().user?.id;
+    if (familyId == null) return;
+    if (member.isOwner ||
+        member.isSiteCreator ||
+        (meId != null && meId.isNotEmpty && member.userId == meId)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('The family creator cannot be deleted.')),
+      );
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(MemberStatusCopy.deleteTitle(member.name)),
+        content: const Text(MemberStatusCopy.deleteBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFBE123C),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete from family'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final res = await context.read<FamilyApiService>().removeFamilyMember(
+            familyId,
+            member.id,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            MemberStatusCopy.deleteSuccessMessage(res.data, name: member.name),
+          ),
         ),
       );
       await _refreshSurfacesAfterStatusChange();
@@ -950,23 +1009,43 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
                                               _markMemorial(m);
                                             } else if (v == 'toggle') {
                                               _toggleActive(m);
+                                            } else if (v == 'delete') {
+                                              _removeFromFamily(m);
                                             }
                                           },
-                                          itemBuilder: (_) => [
-                                            if (m.isAlive)
-                                              const PopupMenuItem(
-                                                value: 'memorial',
-                                                child: Text('Mark memorial'),
+                                          itemBuilder: (_) {
+                                            final meId = context
+                                                .read<AuthProvider>()
+                                                .user
+                                                ?.id;
+                                            final canDelete = !m.isOwner &&
+                                                !m.isSiteCreator &&
+                                                (meId == null ||
+                                                    meId.isEmpty ||
+                                                    m.userId != meId);
+                                            return [
+                                              if (m.isAlive)
+                                                const PopupMenuItem(
+                                                  value: 'memorial',
+                                                  child: Text('Mark memorial'),
+                                                ),
+                                              PopupMenuItem(
+                                                value: 'toggle',
+                                                child: Text(
+                                                  m.isMembershipActive
+                                                      ? 'Deactivate'
+                                                      : 'Activate',
+                                                ),
                                               ),
-                                            PopupMenuItem(
-                                              value: 'toggle',
-                                              child: Text(
-                                                m.isMembershipActive
-                                                    ? 'Remove'
-                                                    : 'Activate',
-                                              ),
-                                            ),
-                                          ],
+                                              if (canDelete)
+                                                const PopupMenuItem(
+                                                  value: 'delete',
+                                                  child: Text(
+                                                    'Delete from family',
+                                                  ),
+                                                ),
+                                            ];
+                                          },
                                         )
                                       else
                                         Icon(
