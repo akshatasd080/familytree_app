@@ -17,6 +17,8 @@ class _SetInitialPasswordDialogState extends State<SetInitialPasswordDialog> {
   final _pass = TextEditingController();
   final _confirm = TextEditingController();
   bool _saving = false;
+  bool _obscure = true;
+  bool _obscureConfirm = true;
   String? _error;
 
   @override
@@ -71,14 +73,35 @@ class _SetInitialPasswordDialogState extends State<SetInitialPasswordDialog> {
           const SizedBox(height: 12),
           TextField(
             controller: _pass,
-            obscureText: true,
-            decoration: const InputDecoration(labelText: 'New password'),
+            obscureText: _obscure,
+            decoration: InputDecoration(
+              labelText: 'New password',
+              suffixIcon: IconButton(
+                onPressed: () => setState(() => _obscure = !_obscure),
+                icon: Icon(
+                  _obscure
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: 8),
           TextField(
             controller: _confirm,
-            obscureText: true,
-            decoration: const InputDecoration(labelText: 'Confirm password'),
+            obscureText: _obscureConfirm,
+            decoration: InputDecoration(
+              labelText: 'Confirm password',
+              suffixIcon: IconButton(
+                onPressed: () =>
+                    setState(() => _obscureConfirm = !_obscureConfirm),
+                icon: Icon(
+                  _obscureConfirm
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+              ),
+            ),
           ),
           if (_error != null) ...[
             const SizedBox(height: 8),

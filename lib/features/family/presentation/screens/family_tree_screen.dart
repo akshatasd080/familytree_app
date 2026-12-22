@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../../app/theme.dart';
 import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/utils/media_url.dart';
+import '../../../../core/utils/phone_utils.dart';
 import '../../../../core/widgets/ft_widgets.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../settings/presentation/providers/theme_settings_provider.dart';
@@ -19,6 +20,7 @@ import '../widgets/add_relative_sheet.dart';
 import '../widgets/family_chat_panel.dart';
 import '../widgets/family_graph_view.dart';
 import '../widgets/name_tree_view.dart';
+import '../widgets/family_search_result_card.dart';
 import '../widgets/root_tree_view.dart';
 import '../widgets/tree_member_profile_sheet.dart';
 
@@ -43,6 +45,7 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
   FamilyTreeData? _tree;
   bool _loading = true;
   bool _downloading = false;
+  bool _noFamily = false;
   String? _error;
   String _scope = 'full';
   String _viewMode = 'diagram'; // diagram | generations | root | names
@@ -332,6 +335,325 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
     return null;
   }
 
+  Future<void> _openCreateFamily() async {
+    final name = TextEditingController();
+    var gender = '';
+    var busy = false;
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialog) {
+            return AlertDialog(
+              title: const Text('Create your family'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Start a new family tree. You will be the family admin.',
+                      style: AppTheme.body(size: 13, color: AppTheme.muted),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: name,
+                      maxLength: 120,
+                      enabled: !busy,
+                      decoration: const InputDecoration(
+                        labelText: 'Family name',
+                        hintText: 'e.g. Sharma Family',
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(gender),
+                      initialValue: gender.isEmpty ? null : gender,
+                      decoration: const InputDecoration(
+                        labelText: 'Your gender (optional)',
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'male', child: Text('Male')),
+                        DropdownMenuItem(value: 'female', child: Text('Female')),
+                        DropdownMenuItem(value: 'other', child: Text('Other')),
+                      ],
+                      onChanged:
+                          busy ? null : (v) => setDialog(() => gender = v ?? ''),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: busy ? null : () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final familyName = name.text.trim();
+                          if (familyName.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Enter a family name'),
+                              ),
+                            );
+                            return;
+                          }
+                          setDialog(() => busy = true);
+                          try {
+                            final res = await context
+                                .read<FamilyApiService>()
+                                .createMyFamily({
+                              'familyName': familyName,
+                              if (gender.isNotEmpty) 'gender': gender,
+                            });
+                            if (!ctx.mounted) return;
+                            Navigator.pop(ctx, true);
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  (res.data is Map
+                                          ? (res.data as Map)['message']
+                                          : null)
+                                      ?.toString() ??
+                                      'Family created',
+                                ),
+                              ),
+                            );
+                          } catch (e) {
+                            if (!mounted) return;
+                            setDialog(() => busy = false);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('$e')),
+                            );
+                          }
+                        },
+                  child: Text(busy ? 'Creating…' : 'Create family'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    name.dispose();
+    if (created == true && mounted) {
+      await context.read<FamilySessionProvider>().loadMine();
+      if (mounted) await _load();
+    }
+  }
+
+  Future<void> _openJoinFamily() async {
+    final query = TextEditingController();
+    final message = TextEditingController();
+    var results = <Map<String, dynamic>>[];
+    Map<String, dynamic>? selected;
+    var searchBusy = false;
+    var joinBusy = false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialog) {
+            Future<void> search() async {
+              final q = query.text.trim();
+              if (q.length < 2) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Type at least 2 characters')),
+                );
+                return;
+              }
+              setDialog(() => searchBusy = true);
+              try {
+                final res =
+                    await context.read<FamilyApiService>().searchFamilies(q);
+                final data = res.data is Map
+                    ? Map<String, dynamic>.from(res.data as Map)
+                    : <String, dynamic>{};
+                final list = (data['families'] is List)
+                    ? (data['families'] as List)
+                        .whereType<Map>()
+                        .map((e) => Map<String, dynamic>.from(e))
+                        .toList()
+                    : <Map<String, dynamic>>[];
+                setDialog(() {
+                  results = list;
+                  selected = null;
+                  searchBusy = false;
+                });
+                if (list.isEmpty && mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('No families found')),
+                  );
+                }
+              } catch (e) {
+                setDialog(() => searchBusy = false);
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('$e')),
+                );
+              }
+            }
+
+            Future<void> send() async {
+              if (selected == null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Select a family first')),
+                );
+                return;
+              }
+              final auth = context.read<AuthProvider>();
+              final phone = normalizeLoginIdentifier(auth.user?.phone ?? '')
+                  .replaceAll(RegExp(r'\D'), '');
+              if (!RegExp(r'^[6-9]\d{9}$').hasMatch(phone)) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Add a valid mobile number on your profile before requesting to join.',
+                    ),
+                  ),
+                );
+                return;
+              }
+              setDialog(() => joinBusy = true);
+              try {
+                final email = (auth.user?.email ?? '').trim();
+                final res = await context
+                    .read<FamilyApiService>()
+                    .createFamilyJoinRequest(
+                      fields: {
+                        'familyId': selected!['id'],
+                        'name': (auth.user?.name ?? 'Member').trim(),
+                        'phone': phone,
+                        if (email.isNotEmpty &&
+                            !email.endsWith('@phone.familytree.local'))
+                          'email': email,
+                        if (message.text.trim().isNotEmpty)
+                          'message': message.text.trim(),
+                      },
+                    );
+                if (!ctx.mounted) return;
+                Navigator.pop(ctx);
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      (res.data is Map ? (res.data as Map)['message'] : null)
+                              ?.toString() ??
+                          'Join request sent',
+                    ),
+                  ),
+                );
+              } catch (e) {
+                setDialog(() => joinBusy = false);
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('$e')),
+                );
+              }
+            }
+
+            return AlertDialog(
+              title: const Text('Join an existing family'),
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Search for a family and send a join request. An admin must approve it.',
+                        style: AppTheme.body(size: 13, color: AppTheme.muted),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: query,
+                              enabled: !searchBusy && !joinBusy,
+                              decoration: const InputDecoration(
+                                labelText: 'Search families',
+                                hintText: 'Family name',
+                              ),
+                              onSubmitted: (_) => search(),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filledTonal(
+                            onPressed: searchBusy || joinBusy ? null : search,
+                            icon: searchBusy
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.search),
+                          ),
+                        ],
+                      ),
+                      if (results.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 240),
+                          child: ListView.builder(
+                            shrinkWrap: true,
+                            itemCount: results.length,
+                            itemBuilder: (_, i) {
+                              final f = results[i];
+                              final active = '${selected?['id']}' == '${f['id']}';
+                              return FamilySearchResultCard(
+                                family: f,
+                                selected: active,
+                                onTap: joinBusy
+                                    ? null
+                                    : () => setDialog(() => selected = f),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: message,
+                        enabled: !joinBusy,
+                        maxLines: 2,
+                        maxLength: 500,
+                        decoration: const InputDecoration(
+                          labelText: 'Message (optional)',
+                          hintText: 'Say who you are or how you are related…',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: joinBusy ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: joinBusy || selected == null ? null : send,
+                  child: Text(joinBusy ? 'Sending…' : 'Send request'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    query.dispose();
+    message.dispose();
+  }
+
   Future<void> _load() async {
     final session = context.read<FamilySessionProvider>();
     final api = context.read<FamilyApiService>();
@@ -344,13 +666,21 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
     if (id == null) {
       setState(() {
         _loading = false;
-        _error = 'No family found for this account';
+        _tree = null;
+        if (session.error != null && session.error!.isNotEmpty) {
+          _noFamily = false;
+          _error = session.error;
+        } else {
+          _noFamily = true;
+          _error = null;
+        }
       });
       return;
     }
     setState(() {
       _loading = true;
       _error = null;
+      _noFamily = false;
     });
     try {
       String? focusMemberId;
@@ -1047,7 +1377,12 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
               Expanded(
                 child: _loading
                     ? const Center(child: CircularProgressIndicator())
-                    : _error != null
+                    : _noFamily
+                        ? _NoFamilyTreeEmpty(
+                            onCreate: _openCreateFamily,
+                            onJoin: _openJoinFamily,
+                          )
+                        : _error != null
                         ? Center(
                             child: Padding(
                               padding: const EdgeInsets.all(24),
@@ -2315,6 +2650,66 @@ class _SelectedMemberCard extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NoFamilyTreeEmpty extends StatelessWidget {
+  const _NoFamilyTreeEmpty({
+    required this.onCreate,
+    required this.onJoin,
+  });
+
+  final VoidCallback onCreate;
+  final VoidCallback onJoin;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: AppTheme.emerald100,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Icon(Icons.park_rounded, color: AppTheme.forest, size: 28),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'You\'re not part of a family yet. Create your own family tree or join an existing family to get started.',
+                textAlign: TextAlign.center,
+                style: AppTheme.body(size: 15, color: AppTheme.ink, height: 1.4),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: onCreate,
+                  icon: const Icon(Icons.park_rounded, size: 18),
+                  label: const Text('Create your family tree'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: onJoin,
+                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                  label: const Text('Join an existing family'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

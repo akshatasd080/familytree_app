@@ -15,6 +15,7 @@ import '../../../family/data/family_api_service.dart';
 import '../../../family/data/models/family_models.dart';
 import '../../../family/domain/family_graph_layout.dart';
 import '../../../family/presentation/providers/family_providers.dart';
+import '../../../family/presentation/widgets/family_search_result_card.dart';
 import '../../../settings/presentation/providers/theme_settings_provider.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -425,6 +426,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                     : <Map<String, dynamic>>[];
                 setDialog(() {
                   _familyResults = list;
+                  _selectedJoinFamily = null;
                   _searchBusy = false;
                 });
                 if (list.isEmpty && mounted) {
@@ -546,7 +548,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                       if (_familyResults.isNotEmpty) ...[
                         const SizedBox(height: 10),
                         ConstrainedBox(
-                          constraints: const BoxConstraints(maxHeight: 160),
+                          constraints: const BoxConstraints(maxHeight: 240),
                           child: ListView.builder(
                             shrinkWrap: true,
                             itemCount: _familyResults.length,
@@ -554,16 +556,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                               final f = _familyResults[i];
                               final active = '${_selectedJoinFamily?['id']}' ==
                                   '${f['id']}';
-                              return ListTile(
-                                dense: true,
+                              return FamilySearchResultCard(
+                                family: f,
                                 selected: active,
-                                title: Text(f['name']?.toString() ?? 'Family'),
-                                subtitle: (f['hometown'] ?? '')
-                                        .toString()
-                                        .trim()
-                                        .isEmpty
-                                    ? null
-                                    : Text(f['hometown'].toString()),
                                 onTap: _joinBusy
                                     ? null
                                     : () => setDialog(
