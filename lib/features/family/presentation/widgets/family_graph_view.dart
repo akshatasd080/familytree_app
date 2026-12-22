@@ -4,11 +4,10 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../../../app/theme.dart';
 import '../../../../core/utils/media_url.dart';
+import '../../../../core/utils/tree_png_download.dart';
 import '../../data/models/family_models.dart';
 import '../../domain/ego_tree.dart';
 import '../../domain/family_graph_layout.dart';
@@ -196,8 +195,8 @@ class FamilyGraphViewState extends State<FamilyGraphView> {
     return true;
   }
 
-  /// Export PNG (web download parity) and open the share sheet.
-  Future<void> exportPng(String familyName) async {
+  /// Export PNG (web download parity) and save it to Downloads / Photos.
+  Future<String> exportPng(String familyName) async {
     final layout = _lastLayout;
     if (layout == null || layout.nodes.isEmpty) {
       throw Exception('Add family members before downloading the tree');
@@ -441,16 +440,9 @@ class FamilyGraphViewState extends State<FamilyGraphView> {
     if (bytes == null) throw Exception('Could not download the tree');
 
     final safe = familyName.replaceAll(RegExp(r'[^\w\- ]+'), '').trim();
-    final dir = await getTemporaryDirectory();
-    final file = File(
-      '${dir.path}/${safe.isEmpty ? 'family-tree' : safe}-family-tree.png',
-    );
-    await file.writeAsBytes(bytes.buffer.asUint8List());
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(file.path)],
-        text: '$familyName family tree',
-      ),
+    return saveTreePng(
+      bytes: bytes.buffer.asUint8List(),
+      fileName: '${safe.isEmpty ? 'family-tree' : safe}-family-tree.png',
     );
   }
 

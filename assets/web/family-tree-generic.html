@@ -144,7 +144,7 @@ else{const ph=!!p.photo;el("circle",{r:ph?15:6,style:`fill:${col}`},n);
 if(ph){const im=el("image",{href:p.photo,x:-12,y:-12,width:24,height:24,"clip-path":"url(#avc)",preserveAspectRatio:"xMidYMid slice"},n);im.addEventListener("error",()=>im.remove())}
 const gap=ph?21:10,deg=p.a*180/Math.PI,flip=deg>90&&deg<270;el("text",p.r?{x:flip?-gap:gap,y:-9,"text-anchor":flip?"end":"start",transform:`rotate(${flip?deg+180:deg})`}:{y:ph?-22:-12,"text-anchor":"middle"},n).textContent=label}}}
 function bounds(){if(view!="tree"||!vis.length)return g.getBBox();const c=g.firstChild.getBBox();return{x:0,y:-55,width:Math.max(c.x+c.width,(cols.length-1)*W+CW+12),height:Math.max(c.y+c.height,20)+55}}
-const apply=()=>{if(view=="tree"&&vis.length){const b=bounds(),px=16,py=8+55*T.k;T.x=Math.min(T.x,px);if(b.width*T.k+32<=svg.clientWidth)T.x=px;T.y=Math.min(T.y,py);const dy=(py-T.y)/T.k,[,pin,lead]=g.children;pin.setAttribute("transform",`translate(0 ${dy})`);lead.setAttribute("transform",`translate(${(px-T.x)/T.k} ${dy})`)}g.setAttribute("transform",`translate(${T.x} ${T.y}) scale(${T.k})`);$("size").value=Math.round(T.k*100);$("pct").textContent=Math.round(T.k*100)+"%";sync()};
+const apply=()=>{if(view=="tree"&&vis.length){const b=bounds(),px=16,py=8+55*T.k;const minX=Math.min(px,svg.clientWidth-(b.x+b.width)*T.k-px),minY=Math.min(py,svg.clientHeight-(b.y+b.height)*T.k-8);T.x=Math.min(px,Math.max(T.x,minX));T.y=Math.min(py,Math.max(T.y,minY));const dy=(py-T.y)/T.k,[,pin,lead]=g.children;pin.setAttribute("transform",`translate(0 ${dy})`);lead.setAttribute("transform",`translate(${(px-T.x)/T.k} ${dy})`)}g.setAttribute("transform",`translate(${T.x} ${T.y}) scale(${T.k})`);$("size").value=Math.round(T.k*100);$("pct").textContent=Math.round(T.k*100)+"%";sync()};
 function sync(){const b=bounds(),max=Math.ceil(b.width*T.k+32-svg.clientWidth),show=max>0;$("hbar").hidden=!show;if(show){$("hs").max=max;$("hs").value=16-(T.x+b.x*T.k)}}
 function fit(){const b=bounds(),w=svg.clientWidth,h=svg.clientHeight;if(!b.width||!b.height)return;T.k=Math.min((w-16)/b.width,(h-16)/b.height,1.4);if(view=="circle"&&centerRoot){T.x=w/2-centerRoot.x*T.k;T.y=h/2-centerRoot.y*T.k}else{T.x=(w-b.width*T.k)/2-b.x*T.k;T.y=(h-b.height*T.k)/2-b.y*T.k}apply()}
 let whole=true;
@@ -179,14 +179,14 @@ const P=new Map();let moved=0;
 svg.addEventListener("pointerdown",e=>{P.set(e.pointerId,[e.clientX,e.clientY]);if(P.size==1)moved=0});
 addEventListener("pointermove",e=>{const o=P.get(e.pointerId);if(!o)return;const n=[e.clientX,e.clientY],other=[...P].find(([i])=>i!=e.pointerId);
 if(other){const q=other[1],r=svg.getBoundingClientRect();zoom(Math.hypot(n[0]-q[0],n[1]-q[1])/(Math.hypot(o[0]-q[0],o[1]-q[1])||1),(n[0]+q[0])/2-r.left,(n[1]+q[1])/2-r.top);moved=9}
-else if(view!="circle"){T.x+=n[0]-o[0];T.y+=n[1]-o[1];moved+=Math.abs(n[0]-o[0])+Math.abs(n[1]-o[1]);apply()}P.set(e.pointerId,n)});
+else{T.x+=n[0]-o[0];T.y+=n[1]-o[1];moved+=Math.abs(n[0]-o[0])+Math.abs(n[1]-o[1]);apply()}P.set(e.pointerId,n)});
 for(const t of["pointerup","pointercancel"])addEventListener(t,e=>P.delete(e.pointerId));
 svg.addEventListener("click",e=>{const n=e.target.closest(".n");if(!n||moved>=6)return;const p=by.get(n.dataset.id);
 if(e.target.closest(".fold")){const x=p.x,y=p.y;p.shut=!p.shut;draw();T.x+=(x-p.x)*T.k;T.y+=(y-p.y)*T.k;apply()}else if(view=="circle"){select(p)}
 else{const same=fcs===p;setFocus(same?null:p);if(!same)p.shut=false;select(p);showFocus();whole=false;home()}});
 $("unfocus").onclick=()=>{setFocus(null);showFocus();whole=false;draw();home()};
 svg.addEventListener("keydown",e=>{const n=e.target.closest(".n");if(n&&e.key=="Enter")select(by.get(n.dataset.id))});
-svg.addEventListener("wheel",e=>{e.preventDefault();if(view=="tree"&&!e.ctrlKey&&!e.metaKey){T.x-=e.shiftKey?e.deltaY:e.deltaX;T.y-=e.shiftKey?0:e.deltaY;apply();return}const r=svg.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+svg.addEventListener("wheel",e=>{e.preventDefault();if(!e.ctrlKey&&!e.metaKey){T.x-=e.shiftKey?e.deltaY:e.deltaX;T.y-=e.shiftKey?0:e.deltaY;apply();return}const r=svg.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
 $("q").addEventListener("change",()=>{const v=$("q").value.trim().toLowerCase();if(!v)return;const p=people.find(p=>p.name.toLowerCase()==v)||people.find(p=>p.name.toLowerCase().includes(v));if(p)select(p,true);else $("info").textContent="No one by that name."});
 for(const[id,v]of[["vt","tree"],["vc","circle"]])$(id).onclick=()=>{view=v;setFocus(null);showFocus();$("vt").setAttribute("aria-pressed",v=="tree");$("vc").setAttribute("aria-pressed",v=="circle");draw();home()};
 $("fit").onclick=()=>{setFocus(null);showFocus();people.forEach(p=>p.shut=false);$("look").hidden=$("genbar").hidden=true;$("opts").textContent="Show options";off.clear();whole=true;redo()};

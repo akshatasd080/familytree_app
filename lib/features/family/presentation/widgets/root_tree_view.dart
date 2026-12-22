@@ -1,16 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show File, Platform;
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../../../app/theme.dart';
+import '../../../../core/utils/tree_png_download.dart';
 import '../../data/models/family_models.dart';
 import '../../domain/root_tree_forest.dart';
 
@@ -251,8 +250,8 @@ class RootTreeViewState extends State<RootTreeView> {
     }
   }
 
-  /// Capture the tree via the page's `parivaar-export` and share the PNG.
-  Future<void> exportPng(String familyName) async {
+  /// Capture the tree via the page's `parivaar-export` and save the PNG.
+  Future<String> exportPng(String familyName) async {
     if (_forest.isEmpty) {
       throw Exception('Nothing to download');
     }
@@ -296,13 +295,9 @@ class RootTreeViewState extends State<RootTreeView> {
       if (comma < 0) throw Exception('Could not download the root tree');
       final bytes = base64Decode(dataUrl.substring(comma + 1));
       final safe = familyName.replaceAll(RegExp(r'[^\w\- ]+'), '').trim();
-      final dir = await getTemporaryDirectory();
-      final file = File(
-        '${dir.path}/${safe.isEmpty ? 'family-tree' : safe}-root-tree.png',
-      );
-      await file.writeAsBytes(Uint8List.fromList(bytes));
-      await SharePlus.instance.share(
-        ShareParams(files: [XFile(file.path)], text: '$familyName root tree'),
+      return await saveTreePng(
+        bytes: Uint8List.fromList(bytes),
+        fileName: '${safe.isEmpty ? 'family-tree' : safe}-root-tree.png',
       );
     } finally {
       _exportCompleter = null;

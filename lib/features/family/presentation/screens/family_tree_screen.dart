@@ -873,15 +873,24 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
         context.read<FamilySessionProvider>().current?.name ?? 'family-tree';
     setState(() => _downloading = true);
     try {
+      final String location;
       if (_viewMode == 'names') {
         final state = _nameKey.currentState;
         if (state == null) throw Exception('Name tree is not ready');
-        await state.exportPng(name);
+        location = await state.exportPng(name);
       } else if (_viewMode == 'root') {
-        await _rootKey.currentState?.exportPng(name);
+        final state = _rootKey.currentState;
+        if (state == null) throw Exception('Root tree is not ready');
+        location = await state.exportPng(name);
       } else {
-        await _graphKey.currentState?.exportPng(name);
+        final state = _graphKey.currentState;
+        if (state == null) throw Exception('Tree is not ready');
+        location = await state.exportPng(name);
       }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Family tree saved to $location')),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));

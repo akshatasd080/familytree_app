@@ -1,14 +1,12 @@
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../../../app/theme.dart';
 import '../../../../core/utils/safe_bottom.dart';
+import '../../../../core/utils/tree_png_download.dart';
 import '../../data/models/family_models.dart';
 import '../../domain/root_tree_forest.dart';
 import '../../domain/tree_themes.dart';
@@ -180,9 +178,9 @@ class NameTreeViewState extends State<NameTreeView> {
     if (mounted) setState(() {});
   }
 
-  /// Export the whole name tree as a PNG and open the share sheet
+  /// Export the whole name tree as a PNG and save it to Downloads / Photos
   /// (web NameTreeView `download`).
-  Future<void> exportPng(String familyName) async {
+  Future<String> exportPng(String familyName) async {
     final boundary =
         _captureKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
     if (boundary == null || _forest.isEmpty) {
@@ -244,16 +242,9 @@ class NameTreeViewState extends State<NameTreeView> {
     if (bytes == null) throw Exception('Could not download the name tree');
 
     final safe = familyName.replaceAll(RegExp(r'[^\w\- ]+'), '').trim();
-    final dir = await getTemporaryDirectory();
-    final file = File(
-      '${dir.path}/${safe.isEmpty ? 'family' : safe}-name-tree.png',
-    );
-    await file.writeAsBytes(bytes.buffer.asUint8List());
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(file.path)],
-        text: '$familyName name tree',
-      ),
+    return saveTreePng(
+      bytes: bytes.buffer.asUint8List(),
+      fileName: '${safe.isEmpty ? 'family' : safe}-name-tree.png',
     );
   }
 
