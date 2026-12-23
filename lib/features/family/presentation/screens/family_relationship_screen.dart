@@ -15,6 +15,7 @@ import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../../domain/relationship_finder.dart';
 import '../providers/family_providers.dart';
+import '../widgets/no_family_view.dart';
 import '../widgets/avatar_preview_dialog.dart';
 
 const _serif = 'Georgia';
@@ -289,6 +290,8 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
       body: ResponsiveBody(
         child: _loading
             ? const Center(child: CircularProgressIndicator())
+            : session.familyId == null
+            ? const NoFamilyView()
             : _error != null
             ? Center(
                 child: Padding(

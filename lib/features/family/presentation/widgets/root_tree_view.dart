@@ -23,6 +23,7 @@ class RootTreeView extends StatefulWidget {
     required this.relationships,
     this.onSelect,
     this.selectedId,
+    this.searchId,
     this.familyName = 'Family',
     this.onExit,
     this.onDownload,
@@ -33,6 +34,9 @@ class RootTreeView extends StatefulWidget {
   final List<Map<String, dynamic>> relationships;
   final ValueChanged<FamilyMember>? onSelect;
   final String? selectedId;
+
+  /// Person picked in the Family Tree search; highlighted once the page loads.
+  final String? searchId;
   final String familyName;
 
   /// Back to the Family Tree (diagram) view.
@@ -320,6 +324,8 @@ class RootTreeViewState extends State<RootTreeView> {
     try {
       await c.runJavaScript(js);
     } catch (_) {}
+    final searchId = widget.searchId;
+    if (searchId != null) await focusMember(searchId);
   }
 
   Future<void> clearFocus() async {

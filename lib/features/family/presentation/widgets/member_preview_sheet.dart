@@ -292,18 +292,20 @@ class _MemberPreviewSheet extends StatelessWidget {
                           label: 'Phone',
                           value: phoneLabel,
                         ),
-                        _InfoTile(
-                          icon: Icons.mail_outline,
-                          label: 'Email',
-                          value: email.isEmpty ? '—' : email,
-                        ),
-                        _InfoTile(
-                          icon: Icons.verified_outlined,
-                          label: 'Email status',
-                          value: member.emailStatus?.isNotEmpty == true
-                              ? member.emailStatus!
-                              : (email.isEmpty ? '—' : 'Unverified'),
-                        ),
+                        if (email.isNotEmpty) ...[
+                          _InfoTile(
+                            icon: Icons.mail_outline,
+                            label: 'Email',
+                            value: email,
+                          ),
+                          _InfoTile(
+                            icon: Icons.verified_outlined,
+                            label: 'Email status',
+                            value: member.emailStatus?.isNotEmpty == true
+                                ? member.emailStatus!
+                                : 'Unverified',
+                          ),
+                        ],
                         _InfoTile(
                           icon: Icons.badge_outlined,
                           label: 'Status',

@@ -20,6 +20,7 @@ import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../../domain/media_comments.dart';
 import '../providers/family_providers.dart';
+import '../widgets/no_family_view.dart';
 import '../widgets/avatar_preview_dialog.dart';
 
 class FamilyMediaScreen extends StatefulWidget {
@@ -1938,10 +1939,10 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? Center(child: Text(_error!))
-              : familyId == null
-                  ? const Center(child: Text('No family'))
+          : familyId == null
+              ? const NoFamilyView()
+              : _error != null
+                  ? Center(child: Text(_error!))
                   : ResponsiveBody(
                       maxWidth: context.isWide ? 720 : context.contentMaxWidth,
                       padding: EdgeInsets.zero,

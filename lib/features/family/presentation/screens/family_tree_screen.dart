@@ -132,10 +132,30 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
 
   List<GenerationLayer> get _visibleGenerationLayers {
     final layers = _generationData.layers;
-    if (_generationFilter == 'all') return layers;
-    return layers
-        .where((layer) => layer.level.toString() == _generationFilter)
-        .toList();
+    if (_generationFilter != 'all') {
+      return layers
+          .where((layer) => layer.level.toString() == _generationFilter)
+          .toList();
+    }
+    // Some relatives (grandchildren, nieces…) fall outside the generation
+    // groups. Still show the searched one so there is something to highlight.
+    final id = _searchFocusId;
+    bool isFocus(MemberMap m) => (m['id'] ?? '').toString() == id;
+    if (id == null || layers.any((layer) => layer.members.any(isFocus))) {
+      return layers;
+    }
+    final found = _memberMaps.where(isFocus).toList();
+    if (found.isEmpty) return layers;
+    return [
+      GenerationLayer(
+        level: 0,
+        direction: 'search',
+        title: 'Search result',
+        subtitle: '',
+        members: found,
+      ),
+      ...layers,
+    ];
   }
 
   List<FamilyMember> get _searchPool {
@@ -166,7 +186,7 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
         m.name,
         m.relationship,
         phone,
-        m.email,
+        m.displayEmail,
         m.location,
       ].whereType<String>().join(' ').toLowerCase();
       return hay.contains(q);
@@ -795,9 +815,8 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
   Future<void> _jumpToMember(FamilyMember member) async {
     final id = member.id.isNotEmpty ? member.id : (member.userId ?? '');
     if (id.isEmpty) return;
-    final reload = _scope != 'full';
+    // Stay on Complete Tree / My Circle: suggestions already match the scope.
     setState(() {
-      _scope = 'full';
       _generationFilter = 'all';
       _search.text = member.name;
       _search.selection = TextSelection.collapsed(offset: member.name.length);
@@ -807,10 +826,15 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
       _searchFocusTick++;
     });
     FocusManager.instance.primaryFocus?.unfocus();
-    if (reload) await _load();
-    if (!mounted) return;
+    _revealSearchFocus();
+  }
+
+  /// Bring the searched person back into view (diagram / root tabs).
+  void _revealSearchFocus() {
+    final id = _searchFocusId;
+    if (id == null) return;
     void run() {
-      if (!mounted) return;
+      if (!mounted || _searchFocusId != id) return;
       switch (_viewMode) {
         case 'diagram':
           _graphKey.currentState?.focusMember(id);
@@ -1486,6 +1510,7 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
                                                   _tree?.relationships ??
                                                       const [],
                                               selectedId: _selected?.id,
+                                              searchId: _searchFocusId,
                                               familyName:
                                                   session.current?.name ??
                                                       'Family',
@@ -1768,7 +1793,7 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
                                           _scope = 'full';
                                           _selected = null;
                                         });
-                                        _load();
+                                        _load().then((_) => _revealSearchFocus());
                                       },
                                       onRight: () {
                                         if (_scope == 'near') return;
@@ -1778,7 +1803,7 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
                                           _ancestorDepth = 1;
                                           _selected = null;
                                         });
-                                        _load();
+                                        _load().then((_) => _revealSearchFocus());
                                       },
                                     ),
                                     if (_scope == 'near') ...[
@@ -1796,8 +1821,11 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
                                       children: [
                                         TextField(
                                           controller: _search,
-                                          onChanged: (_) => setState(() {
+                                          onChanged: (value) => setState(() {
                                             _searchOpen = true;
+                                            if (value.trim().isEmpty) {
+                                              _searchFocusId = null;
+                                            }
                                           }),
                                           onTap: () =>
                                               setState(() => _searchOpen = true),
@@ -1829,6 +1857,7 @@ class _FamilyTreeScreenState extends State<FamilyTreeScreen>
                                                     onPressed: () => setState(() {
                                                       _search.clear();
                                                       _searchOpen = false;
+                                                      _searchFocusId = null;
                                                     }),
                                                   ),
                                             contentPadding:
@@ -2355,9 +2384,12 @@ class _GenerationsListState extends State<_GenerationsList> {
 
   void _scheduleReveal() {
     WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
-    Future<void>.delayed(const Duration(milliseconds: 160), () {
-      if (mounted) _reveal(settle: true);
-    });
+    // Second pass after the keyboard has closed and the list has resized.
+    for (final ms in const [160, 500]) {
+      Future<void>.delayed(Duration(milliseconds: ms), () {
+        if (mounted) _reveal(settle: true);
+      });
+    }
   }
 
   /// Web `scrollIntoView({block:'center'})` on `[data-gen-member]`.
@@ -2466,10 +2498,20 @@ class _GenerationsListState extends State<_GenerationsList> {
                   final isMe = meUserId != null &&
                       (userId == meUserId || id == meUserId);
                   final url = mediaUrl((m['avatar'] ?? '').toString());
-                  return ListTile(
+                  // ListTile paints its fill on the nearest Material, so it
+                  // needs its own one or the card colour hides the highlight.
+                  return Material(
                     key: id.isEmpty ? null : _keyFor(id),
+                    type: MaterialType.transparency,
+                    child: ListTile(
                     selected: selected,
-                    selectedTileColor: const Color(0xFFECFDF5),
+                    selectedTileColor: AppTheme.forest.withValues(alpha: 0.14),
+                    shape: selected
+                        ? RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(color: AppTheme.forest, width: 2),
+                          )
+                        : null,
                     leading: CircleAvatar(
                       backgroundColor: AppTheme.forest.withValues(alpha: 0.12),
                       backgroundImage: url != null ? NetworkImage(url) : null,
@@ -2487,7 +2529,10 @@ class _GenerationsListState extends State<_GenerationsList> {
                         Expanded(
                           child: Text(
                             (m['name'] ?? 'Member').toString(),
-                            style: AppTheme.body(weight: FontWeight.w800),
+                            style: AppTheme.body(
+                              weight: FontWeight.w800,
+                              color: selected ? AppTheme.forest : null,
+                            ),
                           ),
                         ),
                         if (isMe)
@@ -2519,6 +2564,7 @@ class _GenerationsListState extends State<_GenerationsList> {
                       ].where((e) => e.trim().isNotEmpty).join(' · '),
                     ),
                     onTap: () => onSelect(m),
+                    ),
                   );
                 }),
             ],

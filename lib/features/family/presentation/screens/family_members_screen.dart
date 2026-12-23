@@ -12,6 +12,7 @@ import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../../domain/member_status_copy.dart';
 import '../providers/family_providers.dart';
+import '../widgets/no_family_view.dart';
 import '../widgets/avatar_preview_dialog.dart';
 import '../widgets/member_preview_sheet.dart';
 
@@ -528,6 +529,8 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
       body: ResponsiveBody(
         child: _loading
             ? const Center(child: CircularProgressIndicator())
+            : context.watch<FamilySessionProvider>().familyId == null
+                ? const NoFamilyView()
             : _error != null
                 ? Center(
                     child: Padding(
@@ -767,11 +770,10 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
                                                     size: 15,
                                                   ),
                                                 ),
-                                                if ((r['email'] ?? '')
-                                                    .toString()
+                                                if (realEmail(r['email'])
                                                     .isNotEmpty)
                                                   Text(
-                                                    r['email'].toString(),
+                                                    realEmail(r['email']),
                                                     style: AppTheme.body(
                                                       size: 12,
                                                       color: AppTheme.muted,
@@ -880,7 +882,7 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
                                             ),
                                             Text(
                                               [
-                                                inv['email'],
+                                                realEmail(inv['email']),
                                                 inv['relationship'],
                                               ]
                                                   .where(

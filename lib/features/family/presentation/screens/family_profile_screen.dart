@@ -163,7 +163,7 @@ class _FamilyProfileScreenState extends State<FamilyProfileScreen>
     final familyId = context.read<FamilySessionProvider>().familyId;
     if (familyId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No family selected')),
+        const SnackBar(content: Text('No family')),
       );
       return;
     }

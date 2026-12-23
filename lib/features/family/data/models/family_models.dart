@@ -1,3 +1,10 @@
+/// The email to show on screen. Phone-only accounts carry a made-up
+/// `…@phone.familytree.local` address, which counts as no email.
+String realEmail(Object? raw) {
+  final e = (raw ?? '').toString().trim();
+  return e.toLowerCase().endsWith('@phone.familytree.local') ? '' : e;
+}
+
 class FamilySummary {
   const FamilySummary({
     required this.id,
@@ -103,11 +110,7 @@ class FamilyMember {
 
   bool get hasLoginAccount => (userId ?? '').trim().isNotEmpty;
 
-  String get displayEmail {
-    final e = (email ?? '').trim();
-    if (e.isEmpty || e.endsWith('@phone.familytree.local')) return '';
-    return e;
-  }
+  String get displayEmail => realEmail(email);
 
   FamilyMember copyWith({
     bool? isAdmin,

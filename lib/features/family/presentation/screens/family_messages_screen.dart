@@ -14,6 +14,7 @@ import '../../../../core/widgets/responsive.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../providers/family_providers.dart';
+import '../widgets/no_family_view.dart';
 
 class FamilyMessagesScreen extends StatefulWidget {
   const FamilyMessagesScreen({super.key});
@@ -129,7 +130,7 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
         _canPost = false;
         _isAdmin = false;
         _viewerId = '';
-        _error = 'No family selected. Open Dashboard and pull to refresh.';
+        _error = null;
       });
       return;
     }
@@ -211,7 +212,7 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
   void _openCompose() {
     if (_familyId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No family selected.')),
+        const SnackBar(content: Text('No family')),
       );
       return;
     }
@@ -702,6 +703,11 @@ class _FamilyMessagesScreenState extends State<FamilyMessagesScreen>
                   ),
                 ],
               ),
+            )
+          else if (_familyId == null)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: NoFamilyView(),
             )
           else if (_notices.isEmpty)
             Container(

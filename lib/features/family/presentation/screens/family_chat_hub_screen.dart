@@ -9,6 +9,7 @@ import '../../../settings/presentation/providers/theme_settings_provider.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../providers/family_providers.dart';
+import '../widgets/no_family_view.dart';
 import '../widgets/family_chat_panel.dart';
 import '../widgets/family_room_panel.dart';
 
@@ -386,6 +387,8 @@ class _FamilyChatHubScreenState extends State<FamilyChatHubScreen>
               Expanded(
                 child: _loading
                     ? const Center(child: CircularProgressIndicator())
+                    : familyId == null
+                        ? const NoFamilyView()
                     : _error != null
                         ? Center(
                             child: Padding(
@@ -397,14 +400,7 @@ class _FamilyChatHubScreenState extends State<FamilyChatHubScreen>
                               ),
                             ),
                           )
-                        : familyId == null
-                            ? Center(
-                                child: Text(
-                                  'Join or create a family to chat.',
-                                  style: AppTheme.body(color: AppTheme.muted),
-                                ),
-                              )
-                            : TabBarView(
+                        : TabBarView(
                                 controller: _tabs,
                                 children: [
                                   FamilyChatPanel(

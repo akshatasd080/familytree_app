@@ -10,6 +10,7 @@ import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../providers/family_providers.dart';
+import '../widgets/no_family_view.dart';
 
 const _kinds = ['birthday', 'anniversary', 'event'];
 
@@ -542,6 +543,8 @@ class _FamilyEventsScreenState extends State<FamilyEventsScreen>
           : null,
       body: _loading
           ? const Center(child: CircularProgressIndicator())
+          : context.watch<FamilySessionProvider>().familyId == null
+          ? const NoFamilyView()
           : ResponsiveBody(
               child: RefreshIndicator(
               onRefresh: _load,

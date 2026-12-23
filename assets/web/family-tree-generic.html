@@ -69,6 +69,10 @@ text{fill:var(--fg);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-
 .n{cursor:pointer}
 .n.on>circle{stroke:var(--hi);stroke-width:4px}
 .n.on text{fill:var(--hi);font-weight:600}
+.n.sel .card{fill:var(--hi);stroke:var(--hi)}
+.n.sel .card~text{fill:var(--bg);stroke:none;font-weight:700}
+.n.sel>circle{stroke:var(--hi);stroke-width:12px;stroke-opacity:.45}
+.n.sel>circle~text{font-size:18px;font-weight:800}
 #info{border-top:1px solid var(--line);font-size:14px;min-height:22px}
 #load{border-top:1px solid var(--line);font-size:13px;color:var(--mute)}
 #load textarea{width:100%;box-sizing:border-box;height:90px;margin-block:8px;font-family:ui-monospace,monospace}
@@ -136,7 +140,7 @@ el("rect",{x:-1e4,y:-1e5,width:1e4+CW+10,height:1e5+20,class:"band"},lead);
 cols.forEach((d,i)=>el("text",{x:i*W+CW/2,y:-34,"text-anchor":"middle",class:"gen","data-c":i},i?pin:lead).textContent="Generation "+(d+1))}
 const links=[];for(const p of vis)for(const c of vkids(p)){let d;if(view=="tree"){const x=p.x+CW,m=x+(W-CW)/2;d=`M${x} ${p.y}H${m}V${c.y}H${c.x}`}else{const m=(p.r+c.r)/2,pa=p.r?p.a:c.a;d=`M${p.x} ${p.y}C${m*Math.cos(pa)} ${m*Math.sin(pa)} ${m*Math.cos(c.a)} ${m*Math.sin(c.a)} ${c.x} ${c.y}`}links.push([on.has(c.id),d,c.depth-p.depth>1,cols.indexOf(c.depth),c.id])}
 links.sort((a,b)=>a[0]-b[0]).forEach(([h,d,j,col,id])=>el("path",{d,class:(h?"on ":"")+(j?"jump":""),"data-c":col,"data-id":id},body));
-for(const p of vis){const n=el("g",{class:"n"+(on.has(p.id)?" on":""),transform:`translate(${p.x} ${p.y})`,tabindex:0,role:"button","aria-label":p.name},body),fade=n.dataset.c=cols.indexOf(p.depth),label=p.spouse?p.name+" + "+p.spouse:p.name,col=`var(--b${p.depth%6})`;n.dataset.id=p.id;
+for(const p of vis){const n=el("g",{class:"n"+(on.has(p.id)?" on":"")+(p===sel?" sel":""),transform:`translate(${p.x} ${p.y})`,tabindex:0,role:"button","aria-label":p.name},body),fade=n.dataset.c=cols.indexOf(p.depth),label=p.spouse?p.name+" + "+p.spouse:p.name,col=`var(--b${p.depth%6})`;n.dataset.id=p.id;
 if(view=="tree"){el("rect",{x:0,y:-14,width:CW,height:28,rx:7,class:"card"},n);el("rect",{x:6,y:-9,width:4,height:18,rx:2,style:`fill:${col}`},n);
 const t=el("text",{x:17,y:6},n);t.textContent=label;if(t.getComputedTextLength()>CW-28){t.setAttribute("textLength",CW-28);t.setAttribute("lengthAdjust","spacingAndGlyphs")}
 if(p.kids.length){const f=el("g",{class:"fold",transform:`translate(${CW} 0)`},n);el("circle",{r:p.shut?11:7},f);el("text",{y:3.5,"text-anchor":"middle"},f).textContent=p.shut?"+"+count(p):"−"}}
@@ -152,7 +156,11 @@ function home(){if(view!="tree"||whole)return fit();const b=bounds(),w=svg.clien
 function zoom(f,cx=svg.clientWidth/2,cy=svg.clientHeight/2){whole=false;const k=Math.min(4,Math.max(.05,T.k*f));if(view=="circle"&&centerRoot){cx=svg.clientWidth/2;cy=svg.clientHeight/2}T.x=cx-(cx-T.x)*k/T.k;T.y=cy-(cy-T.y)*k/T.k;T.k=k;apply()}
 function select(p,center){if(fset&&!fset.has(p.id)){setFocus(null);showFocus()}sel=p;if(off.delete(p.depth))chips();for(let q=by.get(p.parent);q;q=by.get(q.parent))q.shut=false;draw();const path=[];for(let q=p;q;q=by.get(q.parent))path.unshift(q.name);
 $("info").textContent=`${p.name}${p.spouse?" (spouse: "+p.spouse+")":""}. Generation ${p.depth+1}, children: ${p.kids.length}. Line: ${path.join(" › ")}`;
-notify(p);if(center){whole=false;T.k=Math.max(T.k,1);const c=view=="circle"&&centerRoot?centerRoot:p;T.x=svg.clientWidth/2-c.x*T.k;T.y=svg.clientHeight/2-c.y*T.k;apply()}}
+notify(p);found=center?p:null;if(center)centre(p)}
+let found=null;
+function centre(p){whole=false;T.k=Math.max(T.k,1);const x=view=="tree"?p.x+CW/2:p.x;T.x=svg.clientWidth/2-x*T.k;T.y=svg.clientHeight/2-p.y*T.k;apply()}
+// keep the searched person in view when the keyboard closes or Tree/Circle is switched
+function rehome(){home();if(found&&found===sel)centre(found)}
 const STEP=1300;
 // root first, then each line grows from parent to child and the person is added at its end
 function play(){const hi=getComputedStyle(document.documentElement).getPropertyValue("--hi").trim(),at=new Map(),cols_=new Map();
@@ -187,8 +195,8 @@ else{const same=fcs===p;setFocus(same?null:p);if(!same)p.shut=false;select(p);sh
 $("unfocus").onclick=()=>{setFocus(null);showFocus();whole=false;draw();home()};
 svg.addEventListener("keydown",e=>{const n=e.target.closest(".n");if(n&&e.key=="Enter")select(by.get(n.dataset.id))});
 svg.addEventListener("wheel",e=>{e.preventDefault();if(!e.ctrlKey&&!e.metaKey){T.x-=e.shiftKey?e.deltaY:e.deltaX;T.y-=e.shiftKey?0:e.deltaY;apply();return}const r=svg.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
-$("q").addEventListener("change",()=>{const v=$("q").value.trim().toLowerCase();if(!v)return;const p=people.find(p=>p.name.toLowerCase()==v)||people.find(p=>p.name.toLowerCase().includes(v));if(p)select(p,true);else $("info").textContent="No one by that name."});
-for(const[id,v]of[["vt","tree"],["vc","circle"]])$(id).onclick=()=>{view=v;setFocus(null);showFocus();$("vt").setAttribute("aria-pressed",v=="tree");$("vc").setAttribute("aria-pressed",v=="circle");draw();home()};
+$("q").addEventListener("change",()=>{const v=$("q").value.trim().toLowerCase();if(!v)return;const sp=p=>(p.spouse||"").toLowerCase(),p=people.find(p=>p.name.toLowerCase()==v)||people.find(p=>sp(p)==v)||people.find(p=>p.name.toLowerCase().includes(v)||sp(p).includes(v));if(p){silent=true;select(p,true);silent=false}else $("info").textContent="No one by that name."});
+for(const[id,v]of[["vt","tree"],["vc","circle"]])$(id).onclick=()=>{view=v;setFocus(null);showFocus();$("vt").setAttribute("aria-pressed",v=="tree");$("vc").setAttribute("aria-pressed",v=="circle");draw();rehome()};
 $("fit").onclick=()=>{setFocus(null);showFocus();people.forEach(p=>p.shut=false);$("look").hidden=$("genbar").hidden=true;$("opts").textContent="Show options";off.clear();whole=true;redo()};
 $("size").oninput=()=>zoom($("size").value/100/T.k,16,14);
 $("zi").onclick=()=>zoom(1.15);
@@ -217,7 +225,7 @@ let lastSig="";
 let silent=false;
 const notify=p=>{if(EMBED&&!silent)window.parent.postMessage({type:"parivaar-select",memberId:p.id,name:p.name,view},"*")};
 // nested format: [{id, name, spouse, children:[...]}]
-function fromRoots(roots){const out=[];let n=0;const walk=(u,parent)=>{const id=String(u.id??"auto-"+(++n));out.push({id,name:String(u.name||"Name not known"),parent,spouse:u.spouse?String(u.spouse):"",photo:u.photo?String(u.photo):""});(u.children||[]).forEach(c=>walk(c,id))};(roots||[]).forEach(r=>walk(r,""));return out}
+function fromRoots(roots){const out=[];let n=0;const walk=(u,parent)=>{const id=String(u.id??"auto-"+(++n));out.push({id,name:String(u.name||"Name not known"),parent,spouse:u.spouse?String(u.spouse):"",spouseId:u.spouseId?String(u.spouseId):"",photo:u.photo?String(u.photo):""});(u.children||[]).forEach(c=>walk(c,id))};(roots||[]).forEach(r=>walk(r,""));return out}
 function setData(data){build(typeof data=="string"?(data.trim()?parseCSV(data):[]):fromRoots(data));refresh()}
 window.FamilyTree={setData,setTitle:t=>{$("title").textContent=t}};
 $("use").onclick=()=>{$("err").textContent="";try{const t=$("csv").value;setData(t);try{localStorage.setItem(KEY,t)}catch{}$("load").open=false;home()}catch(e){$("err").textContent=String(e)}};
@@ -225,7 +233,7 @@ $("file").onchange=e=>{const f=e.target.files[0];if(f)f.text().then(t=>{$("csv")
 $("reset").onclick=()=>{try{localStorage.removeItem(KEY)}catch{}$("csv").value="";$("err").textContent="";setData([])};
 addEventListener("message",e=>{const d=e.data;if(!d||!EMBED||e.source!==window.parent)return;
 if(d.type=="parivaar-bootstrap"){const sig=JSON.stringify(d.roots||[]);if(sig===lastSig)return;lastSig=sig;try{setData(d.roots||[]);$("load").hidden=true}catch(x){$("info").textContent=String(x)}}
-if(d.type=="parivaar-focus"){const p=by.get(String(d.memberId));if(p){silent=true;select(p,true);silent=false}}
+if(d.type=="parivaar-focus"){const id=String(d.memberId),p=by.get(id)||people.find(p=>p.spouseId===id);if(p){silent=true;select(p,true);silent=false}}
 if(d.type=="parivaar-clear"){sel=null;setFocus(null);showFocus();draw();apply()}
 if(d.type=="parivaar-export"){exportPNG(d.title||"Family tree").then(url=>window.parent.postMessage({type:"parivaar-export-result",reqId:d.reqId,dataUrl:url},"*"),err=>window.parent.postMessage({type:"parivaar-export-result",reqId:d.reqId,error:String(err&&err.message||err)},"*"))}});
 // export the whole tree as a PNG (independent of current zoom / scroll / animation)
@@ -256,7 +264,7 @@ $("look").hidden=$("genbar").hidden=true;$("opts").textContent="Show options";
 build([]);refresh();
 if(EMBED){$("load").hidden=true;window.parent.postMessage({type:"parivaar-ready"},"*")}
 else{try{const t=localStorage.getItem(KEY);if(t){setData(t);$("csv").value=t}}catch{}if(!people.length){$("load").open=true;$("info").textContent="Add your family list below to draw the tree."}}
-$("load").addEventListener("toggle",home);addEventListener("resize",home);
+$("load").addEventListener("toggle",home);addEventListener("resize",rehome);
 </script>
 </body>
 </html>

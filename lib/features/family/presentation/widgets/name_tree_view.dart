@@ -355,7 +355,6 @@ class NameTreeViewState extends State<NameTreeView> {
         widget.theme?.lines.parent ?? const Color(0xFF64748B);
     final spouseLine =
         widget.theme?.lines.spouse ?? const Color(0xFFE11D48);
-    final boxBg = widget.theme?.cardBg ?? Colors.white;
     final boxBorder =
         widget.theme?.cardBorder ?? const Color(0xFFCBD5E1);
     final boxText = widget.theme?.cardText ?? const Color(0xFF0F172A);
@@ -543,9 +542,8 @@ class NameTreeViewState extends State<NameTreeView> {
                                           onSelect: _select,
                                           lineColor: lineColor,
                                           spouseLine: spouseLine,
-                                          boxBg: boxBg,
-                                          boxBorder: boxBorder,
-                                          boxText: boxText,
+                                          bandFor: _band,
+                                          dark: widget.theme?.mode == 'dark',
                                           boxMuted: boxMuted,
                                         ),
                                     ],
@@ -641,6 +639,66 @@ class NameTreeViewState extends State<NameTreeView> {
   }
 }
 
+/// Height of the drop from the children's bar to each child.
+const double _childDrop = 16;
+
+/// One child's share of the connector: its drop line, plus half of the bar
+/// towards each neighbouring sibling (web `.nt-tree li::before/::after`).
+class _BranchPainter extends CustomPainter {
+  const _BranchPainter({
+    required this.color,
+    required this.joinLeft,
+    required this.joinRight,
+  });
+
+  final Color color;
+  final bool joinLeft;
+  final bool joinRight;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    final x = size.width / 2;
+    const y = 1.0; // centre of the 2px bar
+    const r = 6.0; // rounded outer corners
+    final path = Path();
+    if (joinLeft && joinRight) {
+      path
+        ..moveTo(0, y)
+        ..lineTo(size.width, y)
+        ..moveTo(x, y)
+        ..lineTo(x, size.height);
+    } else if (joinRight) {
+      path
+        ..moveTo(x, size.height)
+        ..lineTo(x, y + r)
+        ..quadraticBezierTo(x, y, x + r, y)
+        ..lineTo(size.width, y);
+    } else if (joinLeft) {
+      path
+        ..moveTo(x, size.height)
+        ..lineTo(x, y + r)
+        ..quadraticBezierTo(x, y, x - r, y)
+        ..lineTo(0, y);
+    } else {
+      // Only child: a straight line, no bar.
+      path
+        ..moveTo(x, 0)
+        ..lineTo(x, size.height);
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_BranchPainter old) =>
+      old.color != color ||
+      old.joinLeft != joinLeft ||
+      old.joinRight != joinRight;
+}
+
 class _NameNode extends StatelessWidget {
   const _NameNode({
     required this.node,
@@ -652,9 +710,8 @@ class _NameNode extends StatelessWidget {
     required this.onSelect,
     required this.lineColor,
     required this.spouseLine,
-    required this.boxBg,
-    required this.boxBorder,
-    required this.boxText,
+    required this.bandFor,
+    required this.dark,
     required this.boxMuted,
   });
 
@@ -667,9 +724,10 @@ class _NameNode extends StatelessWidget {
   final ValueChanged<String> onSelect;
   final Color lineColor;
   final Color spouseLine;
-  final Color boxBg;
-  final Color boxBorder;
-  final Color boxText;
+
+  /// Box colours per generation (0-based), same as the web.
+  final TreeThemeBand Function(int index) bandFor;
+  final bool dark;
   final Color boxMuted;
 
   @override
@@ -679,15 +737,15 @@ class _NameNode extends StatelessWidget {
     final hasSpouse =
         (node.spouseId ?? '').isNotEmpty && (node.spouse ?? '').trim().isNotEmpty;
 
+    final band = bandFor(depth - 1);
     Widget box(String id, String name) => _NameBox(
           key: boxKeyFor(id),
           name: name,
           selected: id == selectedId,
           focusTick: focusTick,
           onTap: () => onSelect(id),
-          bg: boxBg,
-          border: boxBorder,
-          text: boxText,
+          band: band,
+          dark: dark,
         );
 
     return Padding(
@@ -700,9 +758,9 @@ class _NameNode extends StatelessWidget {
               children: [
                 box(node.id, node.name),
                 Container(
-                  width: 18,
-                  height: 3,
-                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  width: 14,
+                  height: 2,
+                  margin: const EdgeInsets.symmetric(horizontal: 8),
                   decoration: BoxDecoration(
                     color: spouseLine,
                     borderRadius: BorderRadius.circular(99),
@@ -715,41 +773,48 @@ class _NameNode extends StatelessWidget {
             box(node.id, node.name),
           if (showKids) ...[
             Container(width: 2, height: 20, color: lineColor),
-            IntrinsicWidth(
-              child: Column(
-                children: [
-                  Container(
-                    height: 2,
-                    color: node.children.length > 1 ? lineColor : null,
-                  ),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < node.children.length; i++)
+                  // Each child draws its own piece of the bar, so the line
+                  // runs only from the first child to the last one (web).
+                  Stack(
                     children: [
-                      for (final child in node.children)
-                        Column(
-                          children: [
-                            Container(width: 2, height: 16, color: lineColor),
-                            _NameNode(
-                              node: child,
-                              depth: depth + 1,
-                              selectedId: selectedId,
-                              focusTick: focusTick,
-                              boxKeyFor: boxKeyFor,
-                              closedGens: closedGens,
-                              onSelect: onSelect,
-                              lineColor: lineColor,
-                              spouseLine: spouseLine,
-                              boxBg: boxBg,
-                              boxBorder: boxBorder,
-                              boxText: boxText,
-                              boxMuted: boxMuted,
-                            ),
-                          ],
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height: _childDrop,
+                        child: CustomPaint(
+                          painter: _BranchPainter(
+                            color: lineColor,
+                            joinLeft: i > 0,
+                            joinRight: i < node.children.length - 1,
+                          ),
                         ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: _childDrop),
+                        child: _NameNode(
+                          node: node.children[i],
+                          depth: depth + 1,
+                          selectedId: selectedId,
+                          focusTick: focusTick,
+                          boxKeyFor: boxKeyFor,
+                          closedGens: closedGens,
+                          onSelect: onSelect,
+                          lineColor: lineColor,
+                          spouseLine: spouseLine,
+                          bandFor: bandFor,
+                          dark: dark,
+                          boxMuted: boxMuted,
+                        ),
+                      ),
                     ],
                   ),
-                ],
-              ),
+              ],
             ),
           ] else if (node.children.isNotEmpty && collapsed)
             Padding(
@@ -775,18 +840,16 @@ class _NameBox extends StatefulWidget {
     required this.selected,
     required this.focusTick,
     required this.onTap,
-    required this.bg,
-    required this.border,
-    required this.text,
+    required this.band,
+    required this.dark,
   });
 
   final String name;
   final bool selected;
   final int focusTick;
   final VoidCallback onTap;
-  final Color bg;
-  final Color border;
-  final Color text;
+  final TreeThemeBand band;
+  final bool dark;
 
   @override
   State<_NameBox> createState() => _NameBoxState();
@@ -836,44 +899,62 @@ class _NameBoxState extends State<_NameBox>
         );
       },
       child: Material(
-        color: selected ? const Color(0xFFFFFBEB) : widget.bg,
-        borderRadius: BorderRadius.circular(10),
+        type: MaterialType.transparency,
         child: InkWell(
           onTap: widget.onTap,
           borderRadius: BorderRadius.circular(10),
-          child: Container(
+          child: ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 96, maxWidth: 148),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: selected ? _amber : widget.border,
-                width: selected ? 2.4 : 1.2,
-              ),
-              boxShadow: [
-                if (selected)
-                  BoxShadow(
-                    color: _amber.withValues(alpha: 0.35),
-                    blurRadius: 0,
-                    spreadRadius: 4,
-                  ),
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
+            child: Ink(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: selected ? const Color(0xFFFFFBEB) : null,
+                gradient: selected
+                    ? null
+                    : LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          widget.band.bg,
+                          Color.lerp(
+                            widget.dark ? Colors.black : Colors.white,
+                            widget.band.bg,
+                            0.78,
+                          )!,
+                        ],
+                      ),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: selected
+                      ? _amber
+                      : Color.lerp(widget.band.bg, widget.band.ink, 0.4)!,
+                  width: selected ? 2.4 : 1.2,
                 ),
-              ],
-            ),
-            child: Text(
-              widget.name,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w800,
-                color: selected ? const Color(0xFF0F172A) : widget.text,
-                height: 1.2,
+                boxShadow: [
+                  if (selected)
+                    BoxShadow(
+                      color: _amber.withValues(alpha: 0.35),
+                      blurRadius: 0,
+                      spreadRadius: 4,
+                    ),
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.05),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Text(
+                widget.name,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: selected ? const Color(0xFF0F172A) : widget.band.ink,
+                  height: 1.2,
+                ),
               ),
             ),
           ),

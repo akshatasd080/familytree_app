@@ -13,6 +13,7 @@ import '../../../../core/widgets/responsive.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/family_api_service.dart';
 import '../providers/family_providers.dart';
+import '../widgets/no_family_view.dart';
 
 class FamilyAdminScreen extends StatefulWidget {
   const FamilyAdminScreen({super.key});
@@ -185,7 +186,9 @@ class _FamilyAdminScreenState extends State<FamilyAdminScreen>
           ),
         ),
       ],
-      body: !_allowed
+      body: !_loading && context.watch<FamilySessionProvider>().familyId == null
+          ? const NoFamilyView()
+          : !_allowed
           ? const Center(child: Text('Admin access required'))
           : _loading
               ? const Center(child: CircularProgressIndicator())
