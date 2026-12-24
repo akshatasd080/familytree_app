@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../app/router.dart';
 import '../../../../app/theme.dart';
 import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/utils/media_url.dart';
@@ -325,28 +324,12 @@ class _FamilyMembersScreenState extends State<FamilyMembersScreen>
     );
     if (ok != true || !mounted) return;
     try {
-      final res = await context.read<FamilyApiService>().setFamilyMemberStatus(
+      await context.read<FamilyApiService>().setFamilyMemberStatus(
             familyId,
             member.id,
             nextActive,
           );
       if (!mounted) return;
-      final message = MemberStatusCopy.successMessage(
-        res.data,
-        nextActive: nextActive,
-        name: member.name,
-      );
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(message),
-          action: nextActive
-              ? SnackBarAction(
-                  label: 'Link relationships',
-                  onPressed: () => context.openShell('/family/relationship'),
-                )
-              : null,
-        ),
-      );
       await _refreshSurfacesAfterStatusChange();
       if (!mounted) return;
       await _load();

@@ -8,6 +8,7 @@ import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../../domain/ego_tree.dart';
 import '../../domain/family_graph_layout.dart';
+import '../../domain/media_photos.dart';
 import '../../domain/profile_privacy.dart';
 import '../../domain/social_links.dart';
 import 'avatar_preview_dialog.dart';
@@ -240,7 +241,7 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
       } else if (data is List) {
         list = data;
       }
-      final photos = list
+      final authorPosts = list
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .where((e) {
@@ -253,6 +254,7 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
             return author.isEmpty || author == userId;
           })
           .toList();
+      final photos = flattenMediaPhotos(authorPosts);
       if (!mounted) return;
       setState(() => _photos = photos);
     } catch (_) {
@@ -1299,13 +1301,7 @@ class _TreeMemberProfileSheetState extends State<_TreeMemberProfileSheet> {
           ),
           itemBuilder: (_, i) {
             final photo = _photos[i];
-            final path = (photo['filePath'] ??
-                    photo['file_path'] ??
-                    photo['url'] ??
-                    photo['path'] ??
-                    '')
-                .toString();
-            final src = mediaUrl(path);
+            final src = mediaFirstImageUrl(photo);
             return ClipRRect(
               borderRadius: BorderRadius.circular(12),
               child: src == null

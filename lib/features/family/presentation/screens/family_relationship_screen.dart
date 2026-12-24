@@ -278,7 +278,7 @@ class _FamilyRelationshipScreenState extends State<FamilyRelationshipScreen>
           'See how any two people in your family are related, in English and Hindi.',
       scenicBackground: false,
       backgroundColor: _P.page,
-      titleSize: 24,
+      titleSize: 20,
       subtitleSize: 13,
       actions: [
         IconButton(

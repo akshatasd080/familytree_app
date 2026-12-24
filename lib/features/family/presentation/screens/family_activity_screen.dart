@@ -9,6 +9,7 @@ import '../../../../core/utils/media_url.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
 import '../../../../core/widgets/responsive.dart';
 import '../../data/family_api_service.dart';
+import '../../domain/media_photos.dart';
 import '../providers/family_providers.dart';
 
 enum _ActivityKind { notification, notice, post }
@@ -88,15 +89,7 @@ class _FamilyActivityScreenState extends State<FamilyActivityScreen>
     return name.isEmpty ? 'Family member' : name;
   }
 
-  String? _postImage(Map<String, dynamic> item) => mediaUrl(
-        (item['url'] ??
-                item['image'] ??
-                item['path'] ??
-                item['file_path'] ??
-                item['filePath'] ??
-                item['thumbnailUrl'])
-            ?.toString(),
-      );
+  String? _postImage(Map<String, dynamic> item) => mediaFirstImageUrl(item);
 
   String? _noticeImage(Map<String, dynamic> item) => mediaUrl(
         (item['imageUrl'] ??

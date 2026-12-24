@@ -31,20 +31,6 @@ class MemberStatusCopy {
       'login stays active so they can create their own family or join another. '
       'This cannot be undone.';
 
-  static String successMessage(
-    dynamic data, {
-    required bool nextActive,
-    required String name,
-  }) {
-    if (data is Map) {
-      final msg = data['message']?.toString().trim();
-      if (msg != null && msg.isNotEmpty) return msg;
-    }
-    return nextActive
-        ? '$name is Active again and can sign in to this family.'
-        : '$name is now Inactive. They stay in Members but cannot sign in until activated again.';
-  }
-
   static String deleteSuccessMessage(dynamic data, {required String name}) {
     if (data is Map) {
       final msg = data['message']?.toString().trim();

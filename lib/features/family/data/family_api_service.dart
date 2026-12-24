@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../../../core/network/api_client.dart';
+import '../domain/media_photos.dart';
 
 /// Full port of tree_frontend `src/api/family.js`.
 class FamilyApiService {
@@ -225,13 +226,26 @@ class FamilyApiService {
   Future<Response> uploadFamilyMedia(
     String familyId, {
     String? filePath,
+    List<String>? filePaths,
     String? caption,
-  }) {
-    final form = FormData.fromMap({
-      if (filePath != null && filePath.isNotEmpty)
-        'image': MultipartFile.fromFileSync(filePath),
-      if (caption != null && caption.trim().isNotEmpty) 'caption': caption.trim(),
-    });
+  }) async {
+    final paths = <String>[
+      ...?filePaths?.where((path) => path.trim().isNotEmpty),
+      if (filePath != null && filePath.trim().isNotEmpty) filePath.trim(),
+    ];
+    final unique = <String>[];
+    for (final path in paths) {
+      if (!unique.contains(path)) unique.add(path);
+    }
+    final form = FormData();
+    for (final path in unique.take(kMaxMediaPhotos)) {
+      form.files.add(
+        MapEntry('images', await MultipartFile.fromFile(path)),
+      );
+    }
+    if (caption != null && caption.trim().isNotEmpty) {
+      form.fields.add(MapEntry('caption', caption.trim()));
+    }
     return _api.post(
       '/families/$familyId/media',
       data: form,

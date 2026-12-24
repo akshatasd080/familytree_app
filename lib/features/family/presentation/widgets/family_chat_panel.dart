@@ -301,79 +301,36 @@ class FamilyChatPanelState extends State<FamilyChatPanel> {
         if (!widget.compact)
           Padding(
             padding: EdgeInsets.fromLTRB(styled ? 16 : 12, 8, styled ? 16 : 12, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _search,
-                    onChanged: (v) => setState(() => _query = v),
-                    decoration: InputDecoration(
-                      hintText: 'Search family…',
-                      prefixIcon: Icon(
-                        Icons.search_rounded,
-                        size: 18,
-                        color: AppTheme.muted,
-                      ),
-                      isDense: true,
-                      filled: true,
-                      fillColor: AppTheme.card,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(999),
-                        borderSide: BorderSide(color: AppTheme.borderSoft),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(999),
-                        borderSide: BorderSide(color: AppTheme.borderSoft),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(999),
-                        borderSide: BorderSide(color: AppTheme.forest, width: 1.4),
-                      ),
-                    ),
-                  ),
+            child: TextField(
+              controller: _search,
+              onChanged: (v) => setState(() => _query = v),
+              decoration: InputDecoration(
+                hintText: 'Search family…',
+                prefixIcon: Icon(
+                  Icons.search_rounded,
+                  size: 18,
+                  color: AppTheme.muted,
                 ),
-                if (styled) ...[
-                  const SizedBox(width: 10),
-                  Material(
-                    color: AppTheme.card,
-                    borderRadius: BorderRadius.circular(14),
-                    child: InkWell(
-                      onTap: () {
-                        setState(() {
-                          _conversations = [..._conversations]..sort((a, b) {
-                                final ua = a['unread'] is int
-                                    ? a['unread'] as int
-                                    : int.tryParse('${a['unread']}') ?? 0;
-                                final ub = b['unread'] is int
-                                    ? b['unread'] as int
-                                    : int.tryParse('${b['unread']}') ?? 0;
-                                return ub.compareTo(ua);
-                              });
-                        });
-                      },
-                      borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        width: 44,
-                        height: 44,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: AppTheme.borderSoft),
-                        ),
-                        child: Icon(
-                          Icons.tune_rounded,
-                          size: 20,
-                          color: AppTheme.forest,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+                isDense: true,
+                filled: true,
+                fillColor: AppTheme.card,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide(color: AppTheme.borderSoft),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide(color: AppTheme.borderSoft),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(999),
+                  borderSide: BorderSide(color: AppTheme.forest, width: 1.4),
+                ),
+              ),
             ),
           ),
         if (_loadingList)

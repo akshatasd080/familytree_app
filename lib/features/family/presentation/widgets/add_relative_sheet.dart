@@ -170,6 +170,71 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
     super.dispose();
   }
 
+  Future<void> _pickDob() async {
+    final now = DateTime.now();
+    final parsed = DateTime.tryParse(_dob);
+    final initial = parsed == null || parsed.isAfter(now)
+        ? DateTime(now.year - 25)
+        : parsed;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(1900),
+      lastDate: now,
+    );
+    if (picked == null) return;
+    setState(() {
+      _dob =
+          '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+      if (!_isMinor) _withMobile = true;
+    });
+  }
+
+  Widget _mobileNumberField() {
+    return TextField(
+      controller: _phone,
+      keyboardType: TextInputType.phone,
+      maxLength: 10,
+      inputFormatters: indianMobileInputFormatters,
+      decoration: InputDecoration(
+        labelText: 'Mobile number',
+        hintText: '10-digit number',
+        prefixIcon: Padding(
+          padding: const EdgeInsets.only(left: 12, right: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.smartphone_outlined, size: 18, color: AppTheme.forest),
+              const SizedBox(width: 8),
+              Text(
+                '+91',
+                style: AppTheme.body(
+                  size: 14,
+                  weight: FontWeight.w700,
+                  color: AppTheme.ink,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(width: 1, height: 18, color: AppTheme.border),
+            ],
+          ),
+        ),
+        prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+        counterText: '',
+        errorText: _phoneHint?.isEmpty == true ? null : _phoneHint,
+      ),
+      onChanged: (_) {
+        if (_phoneBlocked || _phoneHint != null) {
+          setState(() {
+            _phoneBlocked = false;
+            _phoneHint = null;
+          });
+        }
+      },
+      onEditingComplete: _checkPhone,
+    );
+  }
+
   Future<void> _pickPhoto() async {
     final file = await ImagePicker().pickImage(
       source: ImageSource.gallery,
@@ -547,44 +612,43 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
                         },
                       ),
                       const SizedBox(height: 8),
-                      InputDecorator(
-                        decoration: InputDecoration(
-                          labelText: _isAlive
-                              ? (_age != null
-                                  ? 'Date of birth * · $_age'
-                                  : 'Date of birth *')
-                              : 'Date of birth',
-                          suffixIcon: const Icon(Icons.calendar_today, size: 18),
-                        ),
+                      Material(
+                        color: Colors.transparent,
                         child: InkWell(
-                          onTap: () async {
-                            final now = DateTime.now();
-                            final picked = await showDatePicker(
-                              context: context,
-                              initialDate: DateTime(now.year - 25),
-                              firstDate: DateTime(1900),
-                              lastDate: now,
-                            );
-                            if (picked != null) {
-                              setState(() {
-                                _dob =
-                                    '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
-                                if (!_isMinor) _withMobile = true;
-                              });
-                            }
-                          },
-                          child: Text(
-                            _dob.isEmpty ? 'Select date' : _dob,
-                            style: AppTheme.body(
-                              color: _dob.isEmpty
-                                  ? AppTheme.muted
-                                  : AppTheme.ink,
+                          onTap: _pickDob,
+                          borderRadius: BorderRadius.circular(12),
+                          child: InputDecorator(
+                            decoration: InputDecoration(
+                              labelText: _isAlive
+                                  ? (_age != null
+                                      ? 'Date of birth * · $_age'
+                                      : 'Date of birth *')
+                                  : 'Date of birth',
+                              suffixIcon: IconButton(
+                                tooltip: 'Open calendar',
+                                onPressed: _pickDob,
+                                icon: Icon(
+                                  Icons.calendar_today,
+                                  size: 18,
+                                  color: AppTheme.forest,
+                                ),
+                              ),
+                            ),
+                            child: Text(
+                              _dob.isEmpty ? 'Select date' : _dob,
+                              style: AppTheme.body(
+                                color: _dob.isEmpty
+                                    ? AppTheme.muted
+                                    : AppTheme.ink,
+                              ),
                             ),
                           ),
                         ),
                       ),
                       const SizedBox(height: 8),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
                         children: [
                           ChoiceChip(
                             label: const Text(
@@ -597,7 +661,6 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
                               _isAlive = true;
                             }),
                           ),
-                          const SizedBox(width: 8),
                           ChoiceChip(
                             label: const Text(
                               'Not alive',
@@ -637,6 +700,10 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
                 ),
               ],
             ),
+            if (_isAlive && _isMinor && _withMobile && _existingMemberId == null) ...[
+              const SizedBox(height: 12),
+              _mobileNumberField(),
+            ],
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               value: _relationship,
@@ -712,28 +779,11 @@ class _AddRelativeSheetState extends State<_AddRelativeSheet> {
                         }),
                       ),
                     ),
-              if (!_isMinor || _withMobile || _existingMemberId != null) ...[
+              if (_existingMemberId != null || !_isMinor) ...[
                 const SizedBox(height: 8),
-                TextField(
-                  controller: _phone,
-                  keyboardType: TextInputType.phone,
-                  maxLength: 10,
-                  inputFormatters: indianMobileInputFormatters,
-                  decoration: InputDecoration(
-                    labelText: 'Mobile (+91)',
-                    counterText: '',
-                    errorText: _phoneHint?.isEmpty == true ? null : _phoneHint,
-                  ),
-                  onChanged: (_) {
-                    if (_phoneBlocked || _phoneHint != null) {
-                      setState(() {
-                        _phoneBlocked = false;
-                        _phoneHint = null;
-                      });
-                    }
-                  },
-                  onEditingComplete: _checkPhone,
-                ),
+                _mobileNumberField(),
+              ],
+              if (!_isMinor || _withMobile || _existingMemberId != null) ...[
                 const SizedBox(height: 8),
                 TextField(
                   controller: _email,

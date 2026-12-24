@@ -14,6 +14,7 @@ import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../family/data/family_api_service.dart';
 import '../../../family/data/models/family_models.dart';
 import '../../../family/domain/family_graph_layout.dart';
+import '../../../family/domain/media_photos.dart';
 import '../../../family/presentation/providers/family_providers.dart';
 import '../../../family/presentation/widgets/family_search_result_card.dart';
 import '../../../settings/presentation/providers/theme_settings_provider.dart';
@@ -117,10 +118,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             ? (mediaData['photoCount'] ??
                 mediaData['total'] ??
                 mediaMaps
-                    .where((e) =>
-                        (e['filePath'] ?? e['file_path'] ?? e['url'] ?? '')
-                            .toString()
-                            .isNotEmpty)
+                    .where((e) => mediaFirstImageUrl(e) != null)
                     .length)
             : mediaMaps.length;
         _photoCount = counted is int
@@ -1321,14 +1319,7 @@ class _LatestFromFamily extends StatelessWidget {
   final List<Map<String, dynamic>> posts;
   final VoidCallback onOpenFeed;
 
-  String? _url(Map<String, dynamic> item) => mediaUrl(
-        (item['url'] ??
-                item['image'] ??
-                item['path'] ??
-                item['file_path'] ??
-                item['filePath'])
-            ?.toString(),
-      );
+  String? _url(Map<String, dynamic> item) => mediaFirstImageUrl(item);
 
   String _title(Map<String, dynamic> item) {
     final caption = (item['caption'] ?? '').toString().trim();

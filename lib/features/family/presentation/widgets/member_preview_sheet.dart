@@ -3,7 +3,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../app/router.dart';
 import '../../../../app/theme.dart';
 import '../../../../core/utils/media_url.dart';
 import '../../../../core/utils/phone_utils.dart';
@@ -556,7 +555,7 @@ class _MemberPreviewSheet extends StatelessWidget {
                                   );
                                   if (ok != true || !context.mounted) return;
                                   try {
-                                    final res = await context
+                                    await context
                                         .read<FamilyApiService>()
                                         .setFamilyMemberStatus(
                                           familyId,
@@ -564,26 +563,6 @@ class _MemberPreviewSheet extends StatelessWidget {
                                           nextActive,
                                         );
                                     if (!context.mounted) return;
-                                    final message =
-                                        MemberStatusCopy.successMessage(
-                                      res.data,
-                                      nextActive: nextActive,
-                                      name: member.name,
-                                    );
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(message),
-                                        action: nextActive
-                                            ? SnackBarAction(
-                                                label: 'Link relationships',
-                                                onPressed: () => context
-                                                    .openShell(
-                                                  '/family/relationship',
-                                                ),
-                                              )
-                                            : null,
-                                      ),
-                                    );
                                     try {
                                       final session = context
                                           .read<FamilySessionProvider>();

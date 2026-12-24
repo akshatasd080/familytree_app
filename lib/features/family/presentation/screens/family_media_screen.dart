@@ -1,9 +1,6 @@
-import 'dart:io';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -11,7 +8,6 @@ import '../../../../app/router.dart';
 import '../../../../app/theme.dart';
 import '../../../../core/mixins/family_id_reload_mixin.dart';
 import '../../../../core/utils/media_url.dart';
-import '../../../../core/utils/upload_limits.dart';
 import '../../../../core/widgets/ft_branded_page.dart';
 import '../../../../core/widgets/ft_widgets.dart';
 import '../../../../core/widgets/responsive.dart';
@@ -19,9 +15,12 @@ import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../data/family_api_service.dart';
 import '../../data/models/family_models.dart';
 import '../../domain/media_comments.dart';
+import '../../domain/media_photos.dart';
 import '../providers/family_providers.dart';
 import '../widgets/no_family_view.dart';
 import '../widgets/avatar_preview_dialog.dart';
+import '../widgets/media_photo_carousel.dart';
+import '../widgets/media_photo_picker.dart';
 
 class FamilyMediaScreen extends StatefulWidget {
   const FamilyMediaScreen({super.key});
@@ -135,14 +134,9 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
     }
   }
 
-  String? _imageUrl(Map<String, dynamic> item) => mediaUrl(
-        (item['url'] ??
-                item['image'] ??
-                item['path'] ??
-                item['file_path'] ??
-                item['filePath'])
-            ?.toString(),
-      );
+  String? _imageUrl(Map<String, dynamic> item) => mediaFirstImageUrl(item);
+
+  List<String> _imageUrls(Map<String, dynamic> item) => mediaImageUrls(item);
 
   Map<String, dynamic>? _asMap(dynamic raw) {
     if (raw is Map<String, dynamic>) return raw;
@@ -355,6 +349,7 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
                           itemBuilder: (_, i) {
                             final post = posts[i];
                             final src = _imageUrl(post);
+                            final extra = _imageUrls(post).length;
                             return InkWell(
                               onTap: () {
                                 Navigator.pop(ctx);
@@ -374,9 +369,24 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
                                         style: AppTheme.body(size: 11),
                                       ),
                                     )
-                                  : CachedNetworkImage(
-                                      imageUrl: src,
-                                      fit: BoxFit.cover,
+                                  : Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        CachedNetworkImage(
+                                          imageUrl: src,
+                                          fit: BoxFit.cover,
+                                        ),
+                                        if (extra > 1)
+                                          const Positioned(
+                                            top: 4,
+                                            right: 4,
+                                            child: Icon(
+                                              Icons.collections,
+                                              size: 16,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                      ],
                                     ),
                             );
                           },
@@ -619,7 +629,7 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
     final familyId = context.read<FamilySessionProvider>().familyId;
     if (familyId == null) return;
     final caption = TextEditingController();
-    String? path;
+    final paths = <String>[];
     (String, String)? feeling; // emoji, label
     var feelingTab = 0;
     final ok = await showModalBottomSheet<bool>(
@@ -630,7 +640,7 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
       backgroundColor: AppTheme.canvas,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) {
-          final canPost = path != null ||
+          final canPost = paths.isNotEmpty ||
               caption.text.trim().isNotEmpty ||
               feeling != null;
           return Padding(
@@ -646,111 +656,22 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
                 children: [
                   Text('New post', style: AppTheme.display(size: 20)),
                   const SizedBox(height: 12),
-                  Material(
-                    color: AppTheme.forest.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(14),
-                    child: InkWell(
-                      onTap: () async {
-                        final file = await ImagePicker().pickImage(
-                          source: ImageSource.gallery,
-                          imageQuality: 85,
-                        );
-                        if (file != null) setLocal(() => path = file.path);
-                      },
-                      borderRadius: BorderRadius.circular(14),
-                      child: Ink(
-                        width: double.infinity,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: AppTheme.forest.withValues(alpha: 0.22),
-                          ),
-                        ),
-                        child: path == null
-                            ? SizedBox(
-                                height: 140,
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      Icons.add_photo_alternate_outlined,
-                                      size: 32,
-                                      color: AppTheme.forest,
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      'Tap to choose photo (optional)',
-                                      style: AppTheme.body(
-                                        weight: FontWeight.w700,
-                                        color: AppTheme.forest,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  ClipRRect(
-                                    borderRadius: const BorderRadius.vertical(
-                                      top: Radius.circular(13),
-                                    ),
-                                    child: AspectRatio(
-                                      aspectRatio: 4 / 3,
-                                      child: Image.file(
-                                        File(path!),
-                                        fit: BoxFit.contain,
-                                        errorBuilder: (_, __, ___) => ColoredBox(
-                                          color: AppTheme.softFill,
-                                          child: Icon(
-                                            Icons.broken_image_outlined,
-                                            color: AppTheme.muted,
-                                            size: 36,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      12,
-                                      8,
-                                      8,
-                                      8,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            'Photo ready · tap to change',
-                                            style: AppTheme.body(
-                                              size: 12,
-                                              weight: FontWeight.w700,
-                                              color: AppTheme.forest,
-                                            ),
-                                          ),
-                                        ),
-                                        TextButton(
-                                          onPressed: () =>
-                                              setLocal(() => path = null),
-                                          style: TextButton.styleFrom(
-                                            foregroundColor:
-                                                const Color(0xFFE11D48),
-                                            padding: EdgeInsets.zero,
-                                            minimumSize: Size.zero,
-                                            tapTargetSize:
-                                                MaterialTapTargetSize
-                                                    .shrinkWrap,
-                                          ),
-                                          child: const Text('Remove'),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                      ),
-                    ),
+                  MediaPhotoPicker(
+                    paths: paths,
+                    emptyLabel: 'Tap to choose photos (optional)',
+                    onAdd: () async {
+                      final picked = await pickAdditionalMediaPhotos(
+                        ctx,
+                        alreadySelected: paths.length,
+                      );
+                      if (picked == null || picked.isEmpty) return;
+                      setLocal(() {
+                        for (final path in picked) {
+                          if (!paths.contains(path)) paths.add(path);
+                        }
+                      });
+                    },
+                    onRemove: (index) => setLocal(() => paths.removeAt(index)),
                   ),
                   const SizedBox(height: 10),
                   TextField(
@@ -850,18 +771,11 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
         feeling == null ? '' : '${feeling!.$1} feeling ${feeling!.$2}';
     final finalCaption =
         [text, feelingPhrase].where((e) => e.isNotEmpty).join('\n');
-    if (path == null && finalCaption.isEmpty) return;
+    if (paths.isEmpty && finalCaption.isEmpty) return;
     try {
-      if (path != null) {
-        await assertUploadFile(
-          path!,
-          maxBytes: kMaxMediaBytes,
-          allowedExt: kImageUploadExts,
-        );
-      }
       await context.read<FamilyApiService>().uploadFamilyMedia(
             familyId,
-            filePath: path,
+            filePaths: paths,
             caption: finalCaption.isEmpty ? null : finalCaption,
           );
       _load();
@@ -900,7 +814,7 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
         String? replyToName;
         return StatefulBuilder(
           builder: (ctx, setLocal) {
-            final url = _imageUrl(item);
+            final urls = _imageUrls(item);
             final threaded = mediaCommentThreadOrder(comments);
             final isCreator = context
                     .read<FamilySessionProvider>()
@@ -996,37 +910,59 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
               }
             }
 
+            final keyboard = MediaQuery.viewInsetsOf(ctx).bottom;
+            final screenH = MediaQuery.sizeOf(ctx).height;
+            final keyboardOpen = keyboard > 0;
+            final available = (screenH - keyboard).clamp(180.0, screenH);
+            final preferred = screenH * 0.85;
+            final sheetHeight =
+                preferred < available ? preferred : available;
+
             return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(ctx).bottom,
-              ),
+              padding: EdgeInsets.only(bottom: keyboard),
               child: SizedBox(
-                height: MediaQuery.sizeOf(ctx).height * 0.85,
+                height: sheetHeight,
                 child: Column(
                   children: [
-                    if (url != null)
-                      Expanded(
-                        flex: 5,
-                        child: CachedNetworkImage(
-                          imageUrl: url,
-                          fit: BoxFit.contain,
-                          width: double.infinity,
-                        ),
-                      )
+                    if (urls.isNotEmpty)
+                      keyboardOpen
+                          ? SizedBox(
+                              height: 88,
+                              width: double.infinity,
+                              child: MediaPhotoCarousel(
+                                urls: urls,
+                                compact: true,
+                              ),
+                            )
+                          : Expanded(
+                              flex: 5,
+                              child: MediaPhotoCarousel(urls: urls),
+                            )
                     else if ((item['caption'] ?? '').toString().isNotEmpty)
-                      Expanded(
-                        flex: 2,
-                        child: Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text(
-                              item['caption'].toString(),
-                              textAlign: TextAlign.center,
-                              style: AppTheme.body(size: 16),
+                      keyboardOpen
+                          ? Padding(
+                              padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+                              child: Text(
+                                item['caption'].toString(),
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.body(size: 16),
+                              ),
+                            )
+                          : Expanded(
+                              flex: 2,
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Text(
+                                    item['caption'].toString(),
+                                    textAlign: TextAlign.center,
+                                    style: AppTheme.body(size: 16),
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                      ),
                     Expanded(
                       flex: 5,
                       child: Padding(
@@ -1139,6 +1075,12 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
                                       ),
                                     )
                                   : ListView(
+                                      primary: false,
+                                      physics:
+                                          const AlwaysScrollableScrollPhysics(),
+                                      keyboardDismissBehavior:
+                                          ScrollViewKeyboardDismissBehavior
+                                              .onDrag,
                                       children: [
                                         for (final c in threaded)
                                           _commentBubble(
@@ -1238,13 +1180,16 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
   String _sharePostBody(Map<String, dynamic> item) {
     final author = _author(item);
     final caption = (item['caption'] ?? '').toString().trim();
-    final image = _imageUrl(item);
+    final images = _imageUrls(item);
     final buf = StringBuffer('Shared a post by $author');
     if (caption.isNotEmpty) {
       buf.write(':\n$caption');
     }
-    if (image != null && image.isNotEmpty) {
-      buf.write('\nTap to open: $image');
+    if (images.isNotEmpty) {
+      buf.write('\nTap to open: ${images.first}');
+      if (images.length > 1) {
+        buf.write('\n${images.length} photos');
+      }
     }
     return buf.toString();
   }
@@ -1621,7 +1566,7 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
       itemBuilder: (_, i) {
         if (i == 0) return _buildFeedHeader();
         final item = visible[i - 1];
-        final url = _imageUrl(item);
+        final urls = _imageUrls(item);
         final created =
             item['createdAt'] ?? item['created_at'] ?? item['uploadedAt'];
         final when = DateTime.tryParse('$created');
@@ -1737,7 +1682,7 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
                   ],
                 ),
               ),
-              if (url != null)
+              if (urls.length == 1)
                 GestureDetector(
                   onDoubleTap: () => _toggleLike(item),
                   onTap: () => _openPost(item),
@@ -1750,7 +1695,7 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
                     color: AppTheme.softFill,
                     alignment: Alignment.center,
                     child: CachedNetworkImage(
-                      imageUrl: url,
+                      imageUrl: urls.first,
                       fit: BoxFit.contain,
                       width: double.infinity,
                       placeholder: (_, __) => const SizedBox(
@@ -1769,6 +1714,16 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
                         ),
                       ),
                     ),
+                  ),
+                )
+              else if (urls.length > 1)
+                SizedBox(
+                  width: double.infinity,
+                  height: context.isPhone ? 360 : 420,
+                  child: MediaPhotoCarousel(
+                    urls: urls,
+                    onTap: () => _openPost(item),
+                    onDoubleTap: () => _toggleLike(item),
                   ),
                 )
               else if (caption.isNotEmpty)
@@ -1850,7 +1805,7 @@ class _FamilyMediaScreenState extends State<FamilyMediaScreen>
                   ),
                 ),
               ),
-              if (caption.isNotEmpty && url != null)
+              if (caption.isNotEmpty && urls.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
                   child: RichText(

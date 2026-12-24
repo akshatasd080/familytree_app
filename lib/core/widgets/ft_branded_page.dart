@@ -79,8 +79,9 @@ class FtBrandedPage extends StatelessWidget {
                           children: [
                             Text(
                               title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              maxLines: 2,
+                              overflow: TextOverflow.visible,
+                              softWrap: true,
                               style: AppTheme.display(
                                 size: titleSize,
                                 color: AppTheme.forestDark,
